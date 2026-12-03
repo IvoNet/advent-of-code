@@ -15,11 +15,11 @@ import collections
 import os
 import sys
 import unittest
-from collections import deque
 from pathlib import Path
 
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs_distances
 
 collections.Callable = collections.abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -42,48 +42,33 @@ def _(*args, end="\n", sep=" "):
 def bfs(source: list[str], start: complex, direction: complex) -> int:
     grid = [list(row) for row in source]
     start: complex = 0 - 1j
-    explored: set[tuple[complex, complex]] = set()
-    queue: deque[tuple[complex, complex]] = deque()
-    queue.append((start, direction))
 
-    while queue:
-        pos, direction = queue.popleft()
+    def successors(beam: tuple[complex, complex]) -> list[tuple[complex, complex]]:
+        pos, direction = beam
         pos += direction
 
         row, col = int(pos.real), int(pos.imag)
 
         if row < 0 or col < 0 or row >= len(grid) or col >= len(grid[0]):
             _(f"Out of bounds: {row}, {col}")
-            continue
+            return []
 
         tile = grid[row][col]
         _(f"Tile: {tile} - ({row}, {col}) - {direction}")
         if tile == "|" and direction in [move_left, move_right]:
-            d: complex
-            for d in [move_up, move_down]:
-                p: tuple[complex, complex] = (pos, d)
-                if p not in explored:
-                    explored.add(p)
-                    queue.append(p)
-            continue
+            return [(pos, move_up), (pos, move_down)]
         if tile == "-" and direction in [move_up, move_down]:
-            for d in [move_left, move_right]:
-                p = (pos, d)
-                if p not in explored:
-                    explored.add(p)
-                    queue.append(p)
-            continue
+            return [(pos, move_left), (pos, move_right)]
 
         if tile == "/" and direction in [move_up, move_down] or tile == "\\" and direction in [move_left, move_right]:
             direction *= -1j
         elif tile == "/" and direction in [move_left, move_right] or tile == "\\" and direction in [move_up, move_down]:
             direction *= 1j
 
-        if (pos, direction) not in explored:
-            explored.add((pos, direction))
-            queue.append((pos, direction))
+        return [(pos, direction)]
 
-    return len({p for p, _ in explored})
+    explored = bfs_distances((start, direction), successors)
+    return len({p for p, _ in explored if 0 <= p.real < len(grid) and 0 <= p.imag < len(grid[0])})
 
 
 def part_1(source: list[str]) -> int:

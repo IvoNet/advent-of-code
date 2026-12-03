@@ -7,11 +7,11 @@ __license__ = "Apache 2.0"
 import unittest
 from collections import defaultdict
 from pathlib import Path
-from queue import Queue
 from typing import List
 
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs_distances
 
 SHINY_GOLD = "shiny gold"
 
@@ -48,19 +48,8 @@ def part_1(data):
         for _, child in children:
             reversed_tree[child].add(parent)
 
-    result = set()
-    q = Queue()
-    q.put(SHINY_GOLD)
-
-    while not q.empty():
-        bag = q.get()
-        result.add(bag)
-        for next_bag in reversed_tree[bag]:
-            if next_bag not in result:
-                q.put(next_bag)
-
-    result.remove(SHINY_GOLD)
-    return len(result)
+    # every bag reachable via the reversed tree can (eventually) contain the shiny gold bag
+    return len(bfs_distances(SHINY_GOLD, lambda bag: reversed_tree[bag])) - 1
 
 
 def walk(bags, root):

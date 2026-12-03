@@ -20,11 +20,11 @@ from pathlib import Path
 
 import pyperclip
 
-from ivonet.collection import Queue
 from ivonet.decorators import debug
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs, node_to_path
 
 collections.Callable = abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -94,9 +94,9 @@ class MemorySpace:
         """
         return loc == self.end
 
-    def bfs(self, bytes, part_2=False):
+    def drop_bytes(self, bytes, part_2=False):
         """
-        Performs a breadth-first search to find the shortest path.
+        Drops the bytes one by one and performs a Breadth First Search (BFS) for the shortest path after every byte.
 
         Args:
             bytes (int): Number of bytes to process.
@@ -109,33 +109,16 @@ class MemorySpace:
         for i, (r, c) in enumerate(self.coordinates):
             if 0 <= r < self.side and 0 <= c < self.side:
                 self.memory[r][c] = "#"
-
-            frontier = Queue()
-            frontier.push((self.start, [self.start]))
-            # explored is where we've been
-            explored = set()
-            # keep going while there is more to explore
-            ok = False
-            while not frontier.empty:
-                current_state, path = frontier.pop()
-                # if we found the goal, we're done
-                if self.goal_test(current_state):
-                    if i == togo and not part_2:
-                        self.visualize(path)
-                        return len(path) - 1
-                    ok = True
-                    break
-                # check where we can go next and haven't explored
-                for child in self.successors(current_state):
-                    if child in explored:  # skip children we already explored
-                        continue
-                    explored.add(child)
-                    frontier.push((child, path + [child]))
-            if not ok:
+            node = bfs(self.start, self.goal_test, self.successors)
+            if node is None:
                 # only if no path is found we return the coordinate
                 # and we should represent it again as x,y -> c,r
                 # Tripped me up a bit
                 return f'{c},{r}'
+            if i == togo and not part_2:
+                path = node_to_path(node)
+                self.visualize(path)
+                return len(path) - 1
 
     def visualize(self, path):
         for r, c in path:
@@ -149,7 +132,7 @@ class MemorySpace:
 def part_1(source, side=70, bytes=1024) -> int | None:
     coordinates = parse(source)
     ms = MemorySpace(coordinates, side)
-    answer = ms.bfs(bytes)
+    answer = ms.drop_bytes(bytes)
     p(answer)
     pyperclip.copy(str(answer))
     return answer
@@ -160,7 +143,7 @@ def part_1(source, side=70, bytes=1024) -> int | None:
 def part_2(source, side=70) -> str | None:
     coordinates = parse(source)
     ms = MemorySpace(coordinates, side)
-    answer: str = ms.bfs(len(coordinates), True)
+    answer: str = ms.drop_bytes(len(coordinates), True)
     pyperclip.copy(str(answer))
     return answer
 

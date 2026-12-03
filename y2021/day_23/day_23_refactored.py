@@ -31,6 +31,9 @@ Astar needs:
 - callable to get the heuristic (distance to the goal) but not separate as it has a direct 
   effect on the cost and sometimes you must walk more than one step
 - callable for the cost calculation
+
+Later refactored to the `dijkstra` of the ivonet library. There the successors callback
+yields (next state, move cost) pairs so the cost can depend on the move itself (distance * amphipod cost).
 """
 
 import sys
@@ -39,10 +42,9 @@ from itertools import product
 from pathlib import Path
 from typing import Generator, Optional
 
-from ivonet.collection import PriorityQueue
 from ivonet.files import read_rows
 from ivonet.iter import ints
-from ivonet.search import Node, node_to_path
+from ivonet.search import Node, dijkstra, node_to_path
 
 sys.dont_write_bytecode = True
 
@@ -269,25 +271,16 @@ class AmphibodPuzzle:
             for right in self.hallway_positions(left, state):
                 yield left, right
 
-    def solve(self) -> Optional[Node[str]]:
-        """The A* (astar) function
-        is a dfs but you can provide a cost callback function that can direct your search
+    def moves(self, state: str) -> Generator:
+        """Generate all (next state, move cost) pairs from a given state.
+        The cost of a move is the distance walked times the cost per step of the amphipod that moves.
         """
-        frontier: PriorityQueue[Node[str]] = PriorityQueue()
-        frontier.push(Node(self.initial, None))
-        explored: dict[str, float] = {self.initial: 0.0}
-        while not frontier.empty:
-            current_node: Node[str] = frontier.pop()
-            current_state: str = current_node.state
-            if self.goal == current_state:
-                return current_node
-            for left, right in self.successors(current_state):
-                new_cost: float = current_node.cost + self.distances[(left, right)] * self.cost[current_state[left]]
-                new_state = self.swap(left, right, current_state)
-                if new_state not in explored or explored[new_state] > new_cost:
-                    explored[new_state] = new_cost
-                    frontier.push(Node(new_state, current_node, new_cost))
-        return None
+        for left, right in self.successors(state):
+            yield self.swap(left, right, state), self.distances[(left, right)] * self.cost[state[left]]
+
+    def solve(self) -> Optional[Node[str]]:
+        """Find the cheapest way to organize the amphipods with Dijkstra"""
+        return dijkstra(self.initial, lambda state: state == self.goal, self.moves)
 
 
 def state_print(state):

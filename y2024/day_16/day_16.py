@@ -12,12 +12,10 @@ you can find that here: https://github.com/IvoNet/advent-of-code/tree/master/ivo
 """
 
 import collections
-import heapq
 import os
 import sys
 import unittest
-from collections import abc, namedtuple
-from collections import defaultdict
+from collections import abc
 from pathlib import Path
 
 import pyperclip
@@ -26,6 +24,7 @@ from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.grid import Location
 from ivonet.iter import ints
+from ivonet.search import all_shortest_paths, dijkstra, node_to_path
 
 collections.Callable = abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -46,7 +45,7 @@ DIRECTIONS = [
     Location(0, -1)  # west
 ]  # north (0), east (1), south (2), west (3)
 
-Node = namedtuple('Node', ['cost', 'location', 'direction', 'path'])
+EAST = 1  # the reindeer starts facing east
 
 
 def visualize(grid, path):
@@ -70,53 +69,31 @@ def parse(source):
     return grid, start, end
 
 
-def dijkstra_with_bfs(grid, start, goal):
-    """
-    Modified Dijkstra to find all the paths with the lowest cost and not just the first one.
+def reindeer_moves(grid):
+    """The successors of a (location, direction) state with the cost of the move.
 
+    The reindeer can move forward (cost 1) if it does not walk into a wall
+    or turn left or right in place (cost 1000).
     """
-    queue = []
-    lowest_cost = defaultdict(lambda: float("inf"))
-    best_cost = float("inf")
-    best_paths = []
-    heapq.heappush(queue, Node(0, start, 1, [start]))
-    while queue:
-        cost, loc, direction, path = heapq.heappop(queue)
-        if cost > lowest_cost[(loc, direction)]:  # if we have a better path to this location
-            continue
-        if loc == goal:
-            if cost > best_cost:
-                break
-            best_cost = cost
-            best_paths.append(path)
-        for new_cost, new_loc, new_direction in [(cost + 1, loc + DIRECTIONS[direction], direction),  # forward
-                                                 (cost + 1000, loc, (direction + 1) % 4),  # right
-                                                 (cost + 1000, loc, (direction + 3) % 4)  # left
-                                                 ]:
-            if (0 <= new_loc.row < len(grid)
-                    and 0 <= new_loc.col < len(grid[0])
-                    and grid[new_loc.row][new_loc.col] != '#'):
-                lowest = lowest_cost[(new_loc, new_direction)]
-                if new_cost > lowest:
-                    continue
-                if new_cost < lowest:
-                    lowest_cost[(new_loc, new_direction)] = new_cost
-                heapq.heappush(queue, Node(new_cost, new_loc, new_direction, path + [new_loc]))
 
-    # at this point we should have found all the paths with the lowest cost
-    # now we just have to make all the locations in these paths unique
-    # we could also iterate over all the paths and set an "O" in the grid and then count the "O"s in the grid
-    # Which is what i did at first but that is not necessary
-    all_coords = {loc for path in best_paths for loc in path}
-    visualize(grid, all_coords)
-    return best_cost, len(all_coords)
+    def moves(state):
+        loc, direction = state
+        forward = loc + DIRECTIONS[direction]
+        if 0 <= forward.row < len(grid) and 0 <= forward.col < len(grid[0]) and grid[forward.row][forward.col] != '#':
+            yield (forward, direction), 1
+        yield (loc, (direction + 1) % 4), 1000  # right
+        yield (loc, (direction + 3) % 4), 1000  # left
+
+    return moves
 
 
 @debug
 @timer
 def part_1(source) -> int | None:
     grid, start, end = parse(source)
-    answer, _ = dijkstra_with_bfs(grid, start, end)
+    node = dijkstra((start, EAST), lambda state: state[0] == end, reindeer_moves(grid))
+    visualize(grid, {loc for loc, _ in node_to_path(node)})
+    answer = node.cost
     pyperclip.copy(str(answer))
     return answer
 
@@ -125,7 +102,11 @@ def part_1(source) -> int | None:
 @timer
 def part_2(source) -> int | None:
     grid, start, end = parse(source)
-    _, answer = dijkstra_with_bfs(grid, start, end)
+    _, best_paths = all_shortest_paths((start, EAST), lambda state: state[0] == end, reindeer_moves(grid))
+    # all the tiles that are part of at least one of the best paths
+    all_coords = {loc for path in best_paths for loc, _ in path}
+    visualize(grid, all_coords)
+    answer = len(all_coords)
     pyperclip.copy(str(answer))
     return answer
 

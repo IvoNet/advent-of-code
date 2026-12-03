@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import count_paths_with_mandatory_dag
 
 sys.dont_write_bytecode = True
 
@@ -26,55 +27,50 @@ class Graph:
 
     def __init__(self) -> None:
         self.nodes = defaultdict(list)
-        self.small_nodes = set()
-
-    def add_small(self, node: str):
-        if node == node.lower() and node not in ["start", "end"]:
-            self.small_nodes.add(node)
 
     def add(self, s: str):
         a, b = s.split("-")
         self.nodes[a].append(b)
         self.nodes[b].append(a)
-        self.add_small(a)
-        self.add_small(b)
 
-    # noinspection PyDefaultArgument
-    def find_all_paths(self, start="start", visited=[], path=[], small_node_twice=None):
-        path = path + [start]
-        if small_node_twice == start:  # part 2 special case
-            small_node_twice = None
-        else:
-            if start == start.lower():
-                visited = visited + [start]
-        if start == "end":
-            return [path]
-        paths = []
-        for node in self.nodes[start]:
-            if node not in visited:
-                new_paths = self.find_all_paths(node, visited, path, small_node_twice)
-                for new_path in new_paths:
-                    paths.append(new_path)
-        return paths
+    def successors(self, state):
+        """Generate the next states of a state: (cave, small caves visited, small cave already visited twice).
 
-    def find_all_paths_with_one_small_twice(self):
-        paths = set()  # performance boost by changing this from list to set!
-        for node in self.small_nodes:
-            new_paths = self.find_all_paths(small_node_twice=node)
-            for new_path in new_paths:
-                paths.add(",".join(new_path))  # set is much faster but list is not hashable so convert to string
+        - start can never be visited again
+        - a small cave already visited can only be visited again if no small cave has been visited twice yet
+        - big caves can always be visited
+        """
+        cave, visited, twice = state
+        for node in self.nodes[cave]:
+            if node == "start":
+                continue
+            if not node.islower():
+                yield node, visited, twice
+            elif node not in visited:
+                yield node, visited | {node}, twice
+            elif not twice:
+                yield node, visited, True
 
-        return paths
+    def count_paths(self, small_cave_twice=False) -> int:
+        """Count all the paths from start to end.
+
+        Every move into a small cave grows the visited set or uses up the "twice" option and two big caves are
+        never connected (otherwise there would be infinitely many paths), so the states form a
+        Directed Acyclic Graph (DAG) and the paths can be counted with memoization instead of being enumerated.
+        In part 1 the option to visit a small cave twice is used up from the start.
+        """
+        initial = ("start", frozenset(["start"]), not small_cave_twice)
+        return count_paths_with_mandatory_dag(initial, lambda state: state[0] == "end", self.successors)
 
 
 def part_1(source):
     graph = prepare(source)
-    return len(graph.find_all_paths())
+    return graph.count_paths()
 
 
 def part_2(source):
     graph = prepare(source)
-    return len(graph.find_all_paths_with_one_small_twice())
+    return graph.count_paths(small_cave_twice=True)
 
 
 class UnitTests(unittest.TestCase):

@@ -12,19 +12,15 @@ import sys
 import unittest
 from enum import Enum
 from pathlib import Path
-from queue import Queue
-from typing import NamedTuple, TypeVar, Callable, Optional, Set
+from typing import NamedTuple, Optional
 
-from ivonet.collection import Queue
 from ivonet.files import read_data
 from ivonet.iter import ints
-from ivonet.search import bfs, node_to_path, Node
+from ivonet.search import bfs, bfs_distances, node_to_path, Node
 
 sys.dont_write_bytecode = True
 
 DEBUG = False
-
-T = TypeVar('T')
 
 
 # noinspection DuplicatedCode
@@ -107,29 +103,6 @@ class Maze:
         self._grid[self.goal.row][self.goal.col] = Cell.GOAL
 
 
-def bfs_part2(initial: T, goal_test: int, successors: Callable[[T], list[T]]) -> Optional[Node[T]] | int:
-    # frontier is where we've yet to go
-    frontier: Queue[Node[T]] = Queue()
-    frontier.push(Node(initial, None))
-    # explored is where we've been
-    explored: Set[T] = {initial}
-
-    # keep going while there is more to explore
-    while not frontier.empty:
-        current_node: Node[T] = frontier.pop()
-        current_state: T = current_node.state
-        # if we found the goal, we're done
-        if len(node_to_path(current_node)) > goal_test:
-            return len(explored)
-        # check where we can go next and haven't explored
-        for child in successors(current_state):
-            if child in explored:  # skip children we already explored
-                continue
-            explored.add(child)
-            frontier.push(Node(child, current_node))
-    return None  # went through everything and never found goal
-
-
 def part_1(source, goal: Location = Location(39, 31)):
     maze = Maze(Location(1, 1), goal, int(source), rows=goal.row + 5, columns=goal.col + 5)
     solution_dfs: Optional[Node[Location]] = bfs(maze.start, maze.is_goal, maze.successors)
@@ -146,7 +119,7 @@ def part_1(source, goal: Location = Location(39, 31)):
 
 def part_2(source):
     maze = Maze(Location(1, 1), 50, int(source), rows=200, columns=200)
-    return bfs_part2(maze.start, 50, maze.successors)
+    return len(bfs_distances(maze.start, maze.successors, max_depth=50))
 
 
 class UnitTests(unittest.TestCase):

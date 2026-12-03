@@ -12,7 +12,7 @@ you can find that here: https://github.com/IvoNet/advent-of-code/tree/master/ivo
 """
 
 import collections
-from collections import abc, defaultdict
+from collections import abc
 import os
 import sys
 import unittest
@@ -23,6 +23,7 @@ from ivonet.decorators import debug
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import connected_components
 
 collections.Callable = abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -36,74 +37,49 @@ def p(*args, end="\n", sep=" "):
         print(sep.join(str(x) for x in args), end=end)
 
 
-from collections import deque
-
 DIRECTIONS = [(0, 1), (1, 0), (0, -1), (-1, 0)]
 
-def bfs(grid, start, target_value):
+
+def find_all_areas(grid) -> list[set[tuple[int, int]]]:
+    """All the areas (regions) of the garden: connected cells (left, right, up, down) with the same plant."""
     rows, cols = len(grid), len(grid[0])
-    visited = set()
-    queue = deque([start])
-    area_size = 0
-    coordinates = []
-    perimeter = 0
-    perimeter_coords = defaultdict(set)
 
-    while queue:
-        r, c = queue.popleft()
-        if (r, c) in visited:
-            continue
-        visited.add((r, c))
-        area_size += 1
-        coordinates.append((r, c))
-
+    def same_plant_neighbours(cell):
+        r, c = cell
         for dr, dc in DIRECTIONS:
             nr, nc = r + dr, c + dc
-            if 0 <= nr < rows and 0 <= nc < cols and grid[nr][nc] == target_value:
-                if (nr, nc) not in visited:
-                    queue.append((nr, nc))
-            else:
-                perimeter += 1
-                perimeter_coords[(dr, dc)].add((r, c))
+            if 0 <= nr < rows and 0 <= nc < cols and grid[nr][nc] == grid[r][c]:
+                yield nr, nc
 
-    return target_value, area_size, coordinates, perimeter, perimeter_coords
+    cells = ((r, c) for r in range(rows) for c in range(cols) if grid[r][c] != ' ')
+    return connected_components(cells, same_plant_neighbours)
 
 
-def find_all_areas(grid):
-    areas = []
-    visited = set()
-    for r in range(len(grid)):
-        for c in range(len(grid[0])):
-            if (r, c) not in visited and grid[r][c] != ' ':
-                area_type, area_size, coordinates, perimeter, perimeter_coords = bfs(grid, (r, c), grid[r][c])
-                areas.append((area_type, area_size, coordinates, perimeter, perimeter_coords))
-                visited.update(coordinates)
-    return areas
+def fences(area):
+    """Every piece of fence around an area as (cell, outward direction).
 
-def calc_sides(perimeter_coords):
+    A cell needs a piece of fence on every side that does not border a cell of the same area.
+    The number of pieces is the perimeter of the area.
+    """
+    return {((r, c), (dr, dc)) for r, c in area for dr, dc in DIRECTIONS if (r + dr, c + dc) not in area}
+
+
+def calc_sides(area_fences):
     """
     Calculates the number of unique sides of the perimeter of an area in a grid.
 
-    This function counts the number of unique sides by exploring all connected perimeter
-    coordinates using BFS and ensuring each side is counted only once.
+    Pieces of fence facing the same direction that are next to each other (perpendicular to
+    that direction) form one side, so the sides are the connected groups of fence pieces.
     """
-    sides = 0
-    for direction, dir_coords in perimeter_coords.items():
-        seen = set()
-        for (pr, pc) in dir_coords:
-            if (pr, pc) not in seen:
-                sides += 1
-                queue = deque([(pr, pc)])
-                while queue:
-                    r2, c2 = queue.popleft()
-                    if (r2, c2) in seen:
-                        continue
-                    seen.add((r2, c2))
-                    for dr, dc in DIRECTIONS:
-                        rr, cc = r2 + dr, c2 + dc
-                        if (rr, cc) in dir_coords:
-                            queue.append((rr, cc))
-    return sides
+
+    def same_side_neighbours(fence):
+        (r, c), (dr, dc) = fence
+        for neighbour in (((r + dc, c + dr), (dr, dc)), ((r - dc, c - dr), (dr, dc))):
+            if neighbour in area_fences:
+                yield neighbour
+
+    return len(connected_components(area_fences, same_side_neighbours))
+
 
 @debug
 @timer
@@ -111,8 +87,10 @@ def part_1(source) -> int | None:
     """Ooof I think this might be a modified bfs for finding the longest path in stead of the shortest"""
     areas = find_all_areas(source)
     answer = 0
-    for area_type, area_size, coordinates, perimeter, perimeter_coords in areas:
-        p(f"A region of {area_type} plants with price {area_size} * {perimeter} = {area_size * perimeter}")
+    for area in areas:
+        r, c = next(iter(area))
+        area_size, perimeter = len(area), len(fences(area))
+        p(f"A region of {source[r][c]} plants with price {area_size} * {perimeter} = {area_size * perimeter}")
         answer += area_size * perimeter
     pyperclip.copy(str(answer))
     return answer
@@ -124,9 +102,9 @@ def part_2(source) -> int | None:
     answer = 0
     areas = find_all_areas(source)
     p(areas)
-    for area_type, area_size, coordinates, perimeter, perimeter_coords in areas:
-        sides = calc_sides(perimeter_coords)
-        answer += sides*area_size
+    for area in areas:
+        sides = calc_sides(fences(area))
+        answer += sides * len(area)
 
     pyperclip.copy(str(answer))
     return answer

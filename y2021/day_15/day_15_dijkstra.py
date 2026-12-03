@@ -9,13 +9,13 @@ __doc__ = """
 https://www.youtube.com/watch?v=pJwXTHcfaAs
 """
 
-import heapq
 import sys
 import unittest
 from pathlib import Path
 
 from ivonet.files import read_int_matrix
 from ivonet.iter import ints
+from ivonet.search import dijkstra
 
 sys.dont_write_bytecode = True
 
@@ -37,35 +37,26 @@ def parse(source, times=5):
     return grid, side * times
 
 
-def dijkstra(source, times=1):
+def lowest_total_risk(source, times=1):
     grid, boundary = parse(source, times=times)
-    priority_queue = [(0, 0, 0)]
-    visited = set()
+    goal = (boundary - 1, boundary - 1)
 
-    while priority_queue:
-        cost, x, y = heapq.heappop(priority_queue)
-        if x == y == boundary - 1:
-            # done
-            return cost
-        if (x, y) in visited:
-            continue
-        visited.add((x, y))
+    def successors(location):
+        x, y = location
         for nx, ny in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]:
-            if nx < 0 or ny < 0 or nx >= boundary or ny >= boundary:
-                continue  # outside scope
-            if (nx, ny) in visited:
-                continue
-            heapq.heappush(priority_queue, (cost + grid[nx][ny], nx, ny))
+            if 0 <= nx < boundary and 0 <= ny < boundary:
+                yield (nx, ny), grid[nx][ny]  # the cost is the risk of the location you enter
 
-    return -1  # not found
+    solution = dijkstra((0, 0), lambda location: location == goal, successors)
+    return solution.cost if solution else -1  # -1 means not found
 
 
 def part_1(source):
-    return dijkstra(source, 1)
+    return lowest_total_risk(source, 1)
 
 
 def part_2(source):
-    return dijkstra(source, 5)
+    return lowest_total_risk(source, 5)
 
 
 class UnitTests(unittest.TestCase):

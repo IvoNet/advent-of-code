@@ -16,9 +16,9 @@ import sys
 import unittest
 from pathlib import Path
 
-from ivonet.collection import Queue
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs_distances
 
 sys.dont_write_bytecode = True
 
@@ -39,8 +39,6 @@ class Obsidian:
     """
 
     def __init__(self, source) -> None:
-        self.outside = set()
-        self.inside = set()
         self.cubes = self.parse(source)
 
     @staticmethod
@@ -62,47 +60,23 @@ class Obsidian:
             (x, y, z - 1)
         }
 
-    def has_outside(self, cube, flood_size=1500, optimize=True):
+    def outside_air(self) -> set[tuple[int, int, int]]:
         """this one is for part 2 of the puzzle.
-        - it is a flood fill algorithm.
-        - it is a breadth first search algorithm.
-        - added a bit of memoization to speed it up a lot I solved it without the "optimize" though.
-        - note that the flood_size is a bit of a hack to prevent infinite loops.
-        - I had to find this out by trial and error (took me 3 tries to get it big enough)
-        - the assumption is that a flood fill on the outside can continue indefinitely,
-          but on the inside it will be finite.
-        - in the end I just made it a very large number.
-        - I had time to tune it a bit more and 1500 proved to be enough for my input.
-        - I think I can adopt this algorithm to solve it for both parts of the puzzle,
-          but I don't wanna :-)
+        - it is a flood fill (Breadth First Search (BFS)) of the air around the obsidian.
+        - the flood fill stays within a bounding box one larger than the obsidian on every side,
+          so the box is surrounded by a shell of air, and it starts in a corner of that shell.
+        - all the air it reaches is outside air; air trapped inside the obsidian can never be reached.
+        - my first solution did a flood fill per side with a size threshold (1500) as a hack to decide
+          if it escaped to the outside. This single flood fill needs no threshold.
         """
-        if optimize:
-            if cube in self.outside:
-                return True
-            if cube in self.inside:
-                return False
-        explored = set()
-        frontier = Queue()
-        frontier.push(cube)
-        while not frontier.empty:
-            cube = frontier.pop()
-            if cube in explored or cube in self.cubes:
-                continue
-            explored.add(cube)
-            if len(explored) > flood_size:
-                for cube in explored:
-                    self.outside.add(cube)
-                return True
-            for successor in self.sides(*cube):
-                if successor not in explored:
-                    frontier.push(successor)
-        if optimize:
-            # hmm all 3 below work but the last one is the most efficient, why is that?
-            # self.inside = self.inside & explored
-            # self.inside.union(explored)
-            for cube in explored:
-                self.inside.add(cube)
-        return False
+        low = [min(cube[axis] for cube in self.cubes) - 1 for axis in range(3)]
+        high = [max(cube[axis] for cube in self.cubes) + 1 for axis in range(3)]
+
+        def air_around(cube):
+            return [side for side in self.sides(*cube)
+                    if side not in self.cubes and all(low[axis] <= side[axis] <= high[axis] for axis in range(3))]
+
+        return set(bfs_distances(tuple(low), air_around))
 
     def outside_surface_area(self):
         """gives the answer to part 1 of the puzzle:
@@ -115,11 +89,12 @@ class Obsidian:
                     surface_area += 1
         return surface_area
 
-    def calc_outside_surface_area(self, optimize=True):
+    def calc_outside_surface_area(self):
+        outside = self.outside_air()
         surface_area = 0
         for cube in self.cubes:
             for side in self.sides(*cube):
-                if self.has_outside(side, optimize=optimize):
+                if side in outside:
                     surface_area += 1
         return surface_area
 
@@ -129,7 +104,7 @@ def part_1(source):
 
 
 def part_2(source):
-    return Obsidian(source).calc_outside_surface_area(optimize=True)
+    return Obsidian(source).calc_outside_surface_area()
 
 
 class UnitTests(unittest.TestCase):

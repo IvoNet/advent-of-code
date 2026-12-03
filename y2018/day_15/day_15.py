@@ -30,10 +30,9 @@ from typing import NamedTuple, TypeVar, Optional
 import imageio
 import matplotlib.pyplot as plt
 
-from ivonet.collection import Queue
 from ivonet.files import read_rows
 from ivonet.iter import ints
-from ivonet.search import Node
+from ivonet.search import Node, bfs
 
 sys.dont_write_bytecode = True
 T = TypeVar('T')
@@ -236,9 +235,9 @@ class BeverageBandits:
         shortest = []
         for enemy in enemies:
             for target in self.bfs_successors(enemy.pos):
-                paths = self.bfs(unit.pos, target)
-                if paths and len(paths) > 0:
-                    shortest.append(*paths)
+                solution = bfs(unit.pos, lambda location: location == target, self.bfs_successors)
+                if solution:
+                    shortest.append(node_to_path(solution))
         if not shortest:
             return None
         return sorted(shortest, key=lambda u: (len(u), u))[0][0]  # first entry of the shortest path = step
@@ -262,27 +261,6 @@ class BeverageBandits:
                 and self._grid[point.row][point.col - 1] == Cell.EMPTY:
             locations.append(Location(point.row, point.col - 1))
         return sorted(locations)
-
-    def bfs(self, initial: T, target: T):
-        """Breath first search
-        This bfs searches for all the shortest paths given a target
-        """
-        frontier: Queue[Node[T]] = Queue()
-        frontier.push(Node(initial, None))
-        explored: set[T] = {initial}
-        all_paths = []
-        while not frontier.empty:
-            current_node: Node[T] = frontier.pop()
-            current_state: T = current_node.state
-            if target == current_state:
-                path = tuple(node_to_path(current_node))
-                all_paths.append(path)
-            for child in self.bfs_successors(current_state):
-                if child in explored:
-                    continue
-                explored.add(child)
-                frontier.push(Node(child, current_node))
-        return tuple(all_paths)
 
     def fight(self):
         """Fight!"""

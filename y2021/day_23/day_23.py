@@ -31,18 +31,20 @@ Astar needs:
 - callable to get the heuristic (distance to the goal) but not separate as it has a direct 
   effect on the cost and sometimes you must walk more than one step
 - callable for the cost calculation
+
+Later refactored to the `dijkstra` of the ivonet library. There the successors callback
+yields (next state, move cost) pairs so the cost can depend on the move itself (distance * amphipod cost).
 """
 
 import sys
 import unittest
 from itertools import product
 from pathlib import Path
-from typing import Generator, Callable, TypeVar, Optional
+from typing import Generator, Callable, TypeVar
 
-from ivonet.collection import PriorityQueue
 from ivonet.files import read_rows
 from ivonet.iter import ints
-from ivonet.search import Node, node_to_path
+from ivonet.search import dijkstra, node_to_path
 
 sys.dont_write_bytecode = True
 
@@ -318,37 +320,18 @@ def cost_calc(loc, state) -> int:
     return COST[state[loc]]
 
 
-def astar(initial: T,
-          goal_test: Callable[[T], bool],
-          successors: Callable[[T], Generator],
-          heuristic: Callable[[tuple[int, int]], float],
-          cost: Callable[[int, str], int]) -> Optional[Node[T]]:
-    """The A* (astar)
-    is a dfs but you can provide a cost callback function that can direct your search
-    in this adjusted (only a small bit) version of the astar the heuristic (distance) function is used in the cost
-    calculation and not separately as a priority thing.
+def moves_callback(goal) -> Callable[[T], Generator]:
+    """Callback function that generates all (next state, move cost) pairs from a given state.
+    The cost of a move is the distance walked times the cost per step of the amphipod that moves.
     """
-    # frontier is where we've yet to go
-    frontier: PriorityQueue[Node[T]] = PriorityQueue()
-    frontier.push(Node(initial, None))
-    # explored is where we've been
-    explored: dict[T, float] = {initial: 0.0}
+    successors = successors_callback(goal)
+    distance = manhatten_distances(goal)
 
-    # keep going while there is more to explore
-    while not frontier.empty:
-        current_node: Node[T] = frontier.pop()
-        current_state: T = current_node.state
-        # if we found the goal, we're done
-        if goal_test(current_state):
-            return current_node
-        # check where we can go next and haven't explored
-        for left, right in successors(current_state):
-            new_cost: float = current_node.cost + heuristic((left, right)) * cost(left, current_state)
-            new_state = swap(left, right, current_state)
-            if new_state not in explored or explored[new_state] > new_cost:
-                explored[new_state] = new_cost
-                frontier.push(Node(new_state, current_node, new_cost))
-    return None  # went through everything and never found goal
+    def moves(state: T) -> Generator:
+        for left, right in successors(state):
+            yield swap(left, right, state), distance((left, right)) * cost_calc(left, state)
+
+    return moves
 
 
 def state_print(state):
@@ -371,11 +354,7 @@ def state_print(state):
 
 
 def part_1(source, goal="...........ABCDABCD"):
-    solution = astar(parse(source),
-                     is_goal(goal),
-                     successors_callback(goal),
-                     manhatten_distances(goal),
-                     cost_calc)
+    solution = dijkstra(parse(source), is_goal(goal), moves_callback(goal))
     if DEBUG:
         pad = node_to_path(solution)
         for p in pad:

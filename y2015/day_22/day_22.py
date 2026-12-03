@@ -8,13 +8,12 @@ __license__ = "Apache 2.0"
 
 import sys
 import unittest
-from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import Iterator, NamedTuple
 
-from ivonet.collection import PriorityQueue
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import dijkstra
 
 RECHARGE_COST = 229
 POISON_COST = 173
@@ -36,8 +35,7 @@ def _(*args, end="\n"):
         print(" ".join(str(x) for x in args), end=end)
 
 
-@dataclass
-class Player:
+class Player(NamedTuple):
     mana: int = 500
     hp: int = 50
     shield_timer: int = 0
@@ -45,134 +43,72 @@ class Player:
     recharge_timer: int = 0
     armor: int = 0
 
-    def copy(self):
-        return Player(self.mana, self.hp, self.shield_timer, self.poison_timer, self.recharge_timer, self.armor)
 
-    def __lt__(self, other):
-        return True
-
-
-@dataclass
-class Enemy:
+class Enemy(NamedTuple):
     """NOTE! put here your own input"""
     damage: int = 9
     hp: int = 58
 
-    def copy(self):
-        return Enemy(self.damage, self.hp)
-
-    def __lt__(self, other):
-        return True
-
 
 class Move(NamedTuple):
-    mana_spent: int
+    """The state of the fight at the start of a player turn."""
     player: Player
     enemy: Enemy
 
 
+def apply_effects(me: Player, boss: Enemy) -> tuple[Player, Enemy]:
+    """Applies the active effects at the start of a turn."""
+    if me.shield_timer > 0:
+        me = me._replace(shield_timer=me.shield_timer - 1, armor=7)
+    if me.poison_timer > 0:
+        me = me._replace(poison_timer=me.poison_timer - 1)
+        boss = boss._replace(hp=boss.hp - 3)
+    if me.recharge_timer > 0:
+        me = me._replace(recharge_timer=me.recharge_timer - 1, mana=me.mana + 101)
+    return me, boss
+
+
+def cast_spells(player: Player, enemy: Enemy) -> Iterator[tuple[int, Player, Enemy]]:
+    """Every spell the player can cast as (mana cost, player, enemy) right after casting it."""
+    if player.mana >= MAGIC_MISSILE_COST:
+        yield (MAGIC_MISSILE_COST,
+               player._replace(mana=player.mana - MAGIC_MISSILE_COST, armor=0),
+               enemy._replace(hp=enemy.hp - MAGIC_MISSILE_DAMAGE))
+    if player.mana >= DRAIN_COST:
+        yield (DRAIN_COST,
+               player._replace(mana=player.mana - DRAIN_COST, hp=player.hp + DRAIN_HEALING, armor=0),
+               enemy._replace(hp=enemy.hp - DRAIN_DAMAGE))
+    if player.mana >= SHIELD_COST and player.shield_timer == 0:
+        yield SHIELD_COST, player._replace(mana=player.mana - SHIELD_COST, shield_timer=6, armor=0), enemy
+    if player.mana >= POISON_COST and player.poison_timer == 0:
+        yield POISON_COST, player._replace(mana=player.mana - POISON_COST, poison_timer=6, armor=0), enemy
+    if player.mana >= RECHARGE_COST and player.recharge_timer == 0:
+        yield RECHARGE_COST, player._replace(mana=player.mana - RECHARGE_COST, recharge_timer=5, armor=0), enemy
+
+
 def play(hard_mode=False):
-    pq: PriorityQueue[Move] = PriorityQueue()
-    pq.push(Move(0, Player(), Enemy()))
-    while True:
-        mana_spent, player, enemy = pq.pop()
-        player: Player = player.copy()
+    """The least amount of mana to win the fight (Dijkstra where the cost of a move is the mana of the spell)."""
 
+    def successors(move: Move) -> Iterator[tuple[Move, int]]:
+        player, enemy = move
         if hard_mode:
-            player.hp -= 1
+            player = player._replace(hp=player.hp - 1)
             if player.hp <= 0:
-                continue
+                return
+        player, enemy = apply_effects(player, enemy)
+        if enemy.hp <= 0:
+            yield Move(player, enemy), 0  # the effects killed the boss, no spell needed
+            return
+        for mana_cost, new_player, new_enemy in cast_spells(player, enemy):
+            new_player, new_enemy = apply_effects(new_player, new_enemy)
+            if new_enemy.hp > 0:
+                # reverse play (boss against me)
+                new_player = new_player._replace(hp=new_player.hp - max(enemy.damage - player.armor, 1))
+                if new_player.hp <= 0:
+                    continue
+            yield Move(new_player, new_enemy), mana_cost
 
-        enemy: Enemy = enemy.copy()
-
-        def apply_effects(me: Player, boss: Enemy) -> bool:
-            if me.shield_timer > 0:
-                me.shield_timer -= 1
-                me.armor = 7
-            if me.poison_timer > 0:
-                me.poison_timer -= 1
-                boss.hp -= 3
-            if me.recharge_timer > 0:
-                me.recharge_timer -= 1
-                me.mana += 101
-            if boss.hp <= 0:
-                return True
-            return False
-
-        if apply_effects(player, enemy):
-            return mana_spent
-
-        # Magic Missile
-        if player.mana >= MAGIC_MISSILE_COST:
-            new_mana_spent = mana_spent + MAGIC_MISSILE_COST
-            new_player = player.copy()
-            new_player.mana -= MAGIC_MISSILE_COST
-            new_player.armor = 0
-            new_enemy = enemy.copy()
-            new_enemy.hp -= MAGIC_MISSILE_DAMAGE
-            if apply_effects(new_player, new_enemy):
-                return new_mana_spent
-            # reverse play (boss against me)
-            new_player.hp -= max(enemy.damage - player.armor, 1)
-            if new_player.hp > 0:
-                pq.push(Move(new_mana_spent, new_player, new_enemy))
-
-        # Drain
-        if player.mana >= DRAIN_COST:
-            new_mana_spent = mana_spent + DRAIN_COST
-            new_player = player.copy()
-            new_player.mana -= DRAIN_COST
-            new_player.hp += DRAIN_HEALING
-            new_player.armor = 0
-            new_enemy = enemy.copy()
-            new_enemy.hp -= DRAIN_DAMAGE
-            if apply_effects(new_player, new_enemy):
-                return new_mana_spent
-            new_player.hp -= max(enemy.damage - player.armor, 1)
-            if new_player.hp > 0:
-                pq.push(Move(new_mana_spent, new_player, new_enemy))
-
-        # Shield
-        if player.mana >= SHIELD_COST and player.shield_timer == 0:
-            new_mana_spent = mana_spent + SHIELD_COST
-            new_player = player.copy()
-            new_player.mana -= SHIELD_COST
-            new_player.shield_timer = 6
-            new_player.armor = 0
-            new_enemy = enemy.copy()
-            if apply_effects(new_player, new_enemy):
-                return new_mana_spent
-            new_player.hp -= max(enemy.damage - player.armor, 1)
-            if new_player.hp > 0:
-                pq.push(Move(new_mana_spent, new_player, new_enemy))
-
-        # Poison
-        if player.mana >= POISON_COST and player.poison_timer == 0:
-            new_mana_spent = mana_spent + POISON_COST
-            new_player = player.copy()
-            new_player.mana -= POISON_COST
-            new_player.poison_timer = 6
-            new_player.armor = 0
-            new_enemy = enemy.copy()
-            if apply_effects(new_player, new_enemy):
-                return new_mana_spent
-            new_player.hp -= max(enemy.damage - player.armor, 1)
-            if new_player.hp > 0:
-                pq.push(Move(new_mana_spent, new_player, new_enemy))
-
-        # Recharge
-        if player.mana >= RECHARGE_COST and player.recharge_timer == 0:
-            new_mana_spent = mana_spent + RECHARGE_COST
-            new_player = player.copy()
-            new_player.mana -= RECHARGE_COST
-            new_player.recharge_timer = 5
-            new_player.armor = 0
-            new_enemy = enemy.copy()
-            if apply_effects(new_player, new_enemy):
-                return new_mana_spent
-            new_player.hp -= max(enemy.damage - player.armor, 1)
-            if new_player.hp > 0:
-                pq.push(Move(new_mana_spent, new_player, new_enemy))
+    return dijkstra(Move(Player(), Enemy()), lambda move: move.enemy.hp <= 0, successors).cost
 
 
 def part_1(source):

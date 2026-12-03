@@ -7,7 +7,6 @@ __copyright__ = "Copyright (c) 2021 Ivo Woltring"
 __license__ = "Apache 2.0"
 __doc__ = """"""
 
-import heapq
 import sys
 import unittest
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import TypeVar, Callable
 
 from ivonet.files import read_int_matrix
 from ivonet.iter import ints
+from ivonet.search import dijkstra
 
 sys.dont_write_bytecode = True
 
@@ -45,12 +45,13 @@ def parse(source: list[list[int]], times: int = 5) -> (list[list[int]], int):
     return grid, side * times
 
 
-def neighbors(boundary: int) -> Callable[[T], list[tuple[int, int]]]:
+def neighbors(boundary: int) -> Callable[[tuple[int, int]], list[tuple[int, int]]]:
     """Up, down, left, right
     Does take the boundaries of the grid into account
     """
 
-    def do(x, y) -> list[tuple[int, int]]:
+    def do(location: tuple[int, int]) -> list[tuple[int, int]]:
+        x, y = location
         potential = [(x - 1, y),  # left
                      (x + 1, y),  # right
                      (x, y - 1),  # down
@@ -61,51 +62,52 @@ def neighbors(boundary: int) -> Callable[[T], list[tuple[int, int]]]:
     return do
 
 
-def is_goal(boundary: int) -> Callable[[T], bool]:
-    def reached(x, y) -> bool:
+def is_goal(boundary: int) -> Callable[[tuple[int, int]], bool]:
+    def reached(location: tuple[int, int]) -> bool:
+        x, y = location
         return x == y == boundary - 1
 
     return reached
 
 
-def cost_calculator(grid: list[list[int]]) -> Callable[[T], int]:
-    def do(x, y) -> int:
+def cost_calculator(grid: list[list[int]]) -> Callable[[tuple[int, int]], int]:
+    """The cost of a step is the risk of the location you enter"""
+
+    def do(location: tuple[int, int]) -> int:
+        x, y = location
         return grid[x][y]
 
     return do
 
 
-def dijkstra(initial: [int, int],
-             goal: Callable[[int, int], bool],
-             successors: Callable[[int, int], list[tuple[int, int]]],
-             cost: Callable[[int, int], int],
-             initial_cost: int = 0) -> int:
-    priority_queue = [(initial_cost, initial[0], initial[1])]
-    visited = set()
+def with_cost(successors: Callable[[T], list[T]], cost: Callable[[T], int]) -> Callable[[T], list[tuple[T, int]]]:
+    """Combine the successors and the cost callbacks into the (next location, step cost) pairs the
+    library `dijkstra` expects.
+    """
 
-    while priority_queue:
-        current_cost, x, y = heapq.heappop(priority_queue)
-        if goal(x, y):
-            return current_cost
-        if (x, y) in visited:
-            continue
-        visited.add((x, y))
-        for nx, ny in successors(x, y):
-            if (nx, ny) in visited:
-                continue
-            heapq.heappush(priority_queue, (current_cost + cost(nx, ny), nx, ny))
+    def do(location: T) -> list[tuple[T, int]]:
+        return [(nb, cost(nb)) for nb in successors(location)]
 
-    return -1
+    return do
+
+
+def lowest_total_risk(grid: list[list[int]], boundary: int) -> int:
+    """Dijkstra always continues with the cheapest location found so far (a priority queue ordered by the total
+    risk), so the first time the goal is taken from the queue its total risk is the lowest possible.
+    :return: the lowest total risk or -1 if the goal can not be reached
+    """
+    solution = dijkstra((0, 0), is_goal(boundary), with_cost(neighbors(boundary), cost_calculator(grid)))
+    return solution.cost if solution else -1
 
 
 def part_1(source: list[list[int]]):
     grid, boundary = parse(source, times=1)
-    return dijkstra((0, 0), is_goal(boundary), neighbors(boundary), cost_calculator(grid))
+    return lowest_total_risk(grid, boundary)
 
 
 def part_2(source):
     grid, boundary = parse(source, times=5)
-    return dijkstra((0, 0), is_goal(boundary), neighbors(boundary), cost_calculator(grid))
+    return lowest_total_risk(grid, boundary)
 
 
 class UnitTests(unittest.TestCase):

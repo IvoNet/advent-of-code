@@ -11,9 +11,7 @@ code I found reusable and I may have moved it to my 'ivonet' library.
 you can find that here: https://github.com/IvoNet/advent-of-code/tree/master/ivonet
 """
 
-import heapq
 import unittest
-from collections import defaultdict
 from pathlib import Path
 
 import pyperclip
@@ -21,7 +19,7 @@ import sys
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.iter import ints
-from ivonet.search import DIRECTIONS
+from ivonet.search import DIRECTIONS, bfs_distances
 
 sys.dont_write_bytecode = True
 
@@ -44,9 +42,9 @@ class CheatingRace:
         self.grid, self.start, self.end = self.parse(source)
         self.height = len(self.grid)
         self.width = len(self.grid[0])
-        self.distances_from_start = self.distances(self.start)
-        self.distances_from_end = self.distances(self.end)
-        self.optimal_distance = self.distances_from_start[self.end]
+        self.distances_from_start = bfs_distances(self.start, self.adjacent)
+        self.distances_from_end = bfs_distances(self.end, self.adjacent)
+        self.optimal_distance = self.distances_from_start.get(self.end, float("inf"))
 
     @staticmethod
     def manhatten_distance(left, right) -> int:
@@ -73,28 +71,7 @@ class CheatingRace:
         for dr, dc in DIRECTIONS:
             rr, cc = r + dr, c + dc
             if 0 <= rr < self.height and 0 <= cc < self.width and self.grid[rr][cc] in [".", "S", "E"]:
-                yield 1, (rr, cc)
-
-    def distances(self, start):
-        """
-        Calculate the shortest distances from the start point to all other points.
-
-        Uses a Dijkstra-like algorithm with a priority queue to compute the shortest path distances
-        from the start point to all reachable points in the grid.
-        """
-        queue = [(0, start)]
-        dists = defaultdict(lambda: float("inf"))
-        dists[start] = 0
-        while queue:
-            dist, current = heapq.heappop(queue)
-            if dist > dists[current]:
-                continue
-            for d, adj in self.adjacent(current):
-                new_dist = dist + d
-                if new_dist < dists[adj]:
-                    dists[adj] = new_dist
-                    heapq.heappush(queue, (new_dist, adj))
-        return dists
+                yield rr, cc
 
     def solve(self, max_cheats):
         """

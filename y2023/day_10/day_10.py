@@ -16,11 +16,11 @@ you can find that here: https://github.com/IvoNet/advent-of-code/tree/master/ivo
 import os
 import sys
 import unittest
-from collections import deque
 from pathlib import Path
 
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs_distances
 
 sys.dont_write_bytecode = True
 
@@ -65,8 +65,7 @@ class PipeMaze:
         self.source = source
         self.board, self.start = self.__create_board(source)
         _(self.start)
-        self.visited = {}
-        self.__bfs()
+        self.visited = bfs_distances(self.start, self.__successors)
 
     @staticmethod
     def __create_board(source):
@@ -103,25 +102,25 @@ class PipeMaze:
             if neighbor_pos not in self.board:
                 continue
             if self.board[neighbor_pos] in self.ALLOWED_NEIGHBORS[n]:
-                start_neighbors.append((neighbor_pos, 1))
+                start_neighbors.append(neighbor_pos)
         return start_neighbors
 
-    def __bfs(self):
-        """Breath first search (bfs) to find the furthest point in a loop"""
-        queue = deque([(self.start, 0)])
-        self.visited[self.start] = 0
-        [queue.append(p) for p in self.start_neighbors]
-        while queue:
-            position, distance = queue.popleft()
-            if position in self.visited:
+    def __successors(self, position):
+        """The connected pipes of the loop one step away from the position.
+
+        Used by the Breadth First Search (BFS) that fills `self.visited` with the distance of every
+        position in the loop to the start.
+        """
+        if position == self.start:
+            return self.start_neighbors
+        neighbors = []
+        for n in self.NEIGHBORS:
+            neighbor_pos = (position[0] + n[0], position[1] + n[1])
+            if neighbor_pos not in self.board:
                 continue
-            self.visited[position] = distance
-            for n in self.NEIGHBORS:
-                neighbor_pos = (position[0] + n[0], position[1] + n[1])
-                if neighbor_pos not in self.board:
-                    continue
-                if self.board[position] in self.MAPPING[n] and self.board[neighbor_pos] in self.ALLOWED_NEIGHBORS[n]:
-                    queue.append((neighbor_pos, distance + 1))
+            if self.board[position] in self.MAPPING[n] and self.board[neighbor_pos] in self.ALLOWED_NEIGHBORS[n]:
+                neighbors.append(neighbor_pos)
+        return neighbors
 
     def furthest(self):
         return max(self.visited.values())

@@ -15,11 +15,11 @@ import collections
 import os
 import sys
 import unittest
-from collections import deque
 from pathlib import Path
 
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs_distances
 
 collections.Callable = collections.abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -76,13 +76,51 @@ class FloorWillBeLava(object):
     def _is_out_of_bounds(self, row: int, col: int) -> bool:
         return not self.__is_valid(row, col)
 
+    def beam_successors(self, beam: tuple[int, int, str]) -> list[tuple[int, int, str]]:
+        """
+        The beams one step further: the beam moves one tile in its direction and the tile it lands on
+        decides what happens next.
+
+        - an empty tile or a splitter hit on its pointy end lets the beam continue in the same direction
+        - a mirror (fore mirror or back mirror) reflects the beam into a new direction
+        - a splitter hit on its flat side splits the beam into two beams going in the perpendicular directions
+
+        Args:
+            beam (tuple[int, int, str]): The (row, column, direction) of the beam.
+
+        Returns:
+            list[tuple[int, int, str]]: The (row, column, direction) of the resulting beams (empty when the beam
+            leaves the grid).
+        """
+        row, col, direction = beam
+        row += DIRECTIONS[direction][0]
+        col += DIRECTIONS[direction][1]
+
+        if self._is_out_of_bounds(row, col):
+            _(f"Out of bounds: {row}, {col}")
+            return []
+
+        current_tile = self.grid[row][col]
+
+        if current_tile == self.V_SPLITTER and direction in [self.LEFT, self.RIGHT]:
+            return [(row, col, self.UP), (row, col, self.DOWN)]
+
+        if current_tile == self.H_SPLITTER and direction in [self.UP, self.DOWN]:
+            return [(row, col, self.LEFT), (row, col, self.RIGHT)]
+
+        if current_tile in [self.FORE_MIRROR, self.BACK_MIRROR]:
+            direction = self.MIRROR_REFLECTIONS[(direction, current_tile)]
+
+        return [(row, col, direction)]
+
     def bfs(self, start: tuple[int, int] = (0, -1), start_direction: str = "right") -> int:
         """
-        Performs a breadth-first search (bfs) from a given starting position and direction on the grid.
+        Performs a Breadth First Search (BFS) from a given starting position and direction on the grid.
 
-        The bfs takes into account the different types of tiles (empty, fore mirror, back mirror, vertical splitter,
-        horizontal splitter) and their effects on the direction of the bfs. The bfs continues until all reachable tiles
-        from the starting position have been explored.
+        The states of the search are the beams (row, column, direction), see `beam_successors` for how
+        the different types of tiles (empty, fore mirror, back mirror, vertical splitter, horizontal splitter)
+        change the direction of a beam. The search continues until all reachable beams from the starting
+        position have been explored.
 
         Args:
            start (tuple[int, int], optional): The starting position for the bfs. Defaults to (0, -1)
@@ -92,46 +130,8 @@ class FloorWillBeLava(object):
         Returns:
            int: The number of tiles that can be energized from the starting position.
        """
-        queue: deque = deque()
-        explored: set[tuple[int, int, str]] = set()
-        row, col = start
-        direction = start_direction
-
-        queue.append((row, col, direction))
-
-        while queue:
-            row, col, direction = queue.popleft()
-            row += DIRECTIONS[direction][0]
-            col += DIRECTIONS[direction][1]
-
-            if self._is_out_of_bounds(row, col):
-                _(f"Out of bounds: {row}, {col}")
-                continue
-
-            current_tile = self.grid[row][col]
-
-            if current_tile == self.V_SPLITTER and direction in [self.LEFT, self.RIGHT]:
-                for nd in [self.UP, self.DOWN]:
-                    if (row, col, nd) not in explored:
-                        explored.add((row, col, nd))
-                        queue.append((row, col, nd))
-                continue
-
-            if current_tile == self.H_SPLITTER and direction in [self.UP, self.DOWN]:
-                for nd in [self.LEFT, self.RIGHT]:
-                    if (row, col, nd) not in explored:
-                        explored.add((row, col, nd))
-                        queue.append((row, col, nd))
-                continue
-
-            if current_tile in [self.FORE_MIRROR, self.BACK_MIRROR]:
-                direction = self.MIRROR_REFLECTIONS[(direction, current_tile)]
-
-            if (row, col, direction) not in explored:
-                explored.add((row, col, direction))
-                queue.append((row, col, direction))
-
-        self.energized = {(row, col) for row, col, _ in explored}
+        beams = bfs_distances((*start, start_direction), self.beam_successors)
+        self.energized = {(row, col) for row, col, _ in beams if self.__is_valid(row, col)}
         return len(self.energized)
 
     def energize(self) -> int:

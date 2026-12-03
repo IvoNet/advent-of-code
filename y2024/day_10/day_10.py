@@ -15,18 +15,17 @@ import collections
 import os
 import sys
 import unittest
-from collections import abc, defaultdict
+from collections import abc
 from pathlib import Path
 
 import pyperclip
 
-from ivonet.collection import Queue
 from ivonet.decorators import debug
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.grid import Location
 from ivonet.iter import ints
-from ivonet.search import T, Node
+from ivonet.search import bfs_distances, count_paths_with_mandatory_dag
 
 collections.Callable = abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -49,7 +48,7 @@ class Trails:
         self.width: int = len(source[0])
         self.starts: list[Location] = []
         self.goals: list[Location] = []
-        self.distinct_paths = defaultdict(int)
+        self.distinct_paths: dict = {}
         for r, line in enumerate(source):
             row = []
             for c, ch in enumerate(line):
@@ -88,62 +87,26 @@ class Trails:
             ret.append(down)
         return ret
 
-    def bfs_part1(self, initial: T, ) -> int:
-        """Breadth First Search for part 1
+    def trailhead_score(self, trailhead: Location) -> int:
+        """The number of height 9 locations reachable from the trailhead (part 1).
 
-        Kinda standard BFS but with a twist.
-        We need to count the number of possible paths to the goal
+        A goal-less Breadth First Search (BFS) finds every reachable location; the goals among them are counted.
         """
-        # frontier is where we've yet to go
-        frontier: Queue[Node[T]] = Queue()
-        frontier.push(Node(initial, None))
-        # explored is where we've been
-        explored: set[T] = {initial}
-        answer = 0
-        # keep going while there is more to explore
-        while not frontier.empty:
-            current_node: Node[T] = frontier.pop()
-            current_state: T = current_node.state
-            # if we found the goal, we're done
-            if self.is_goal(current_state):
-                answer += 1
-            # check where we can go next and haven't explored
-            for child in self.successors(current_state):
-                if child in explored:  # skip children we already explored
-                    continue
-                explored.add(child)
-                frontier.push(Node(child, current_node))
-        return answer
+        return sum(1 for loc in bfs_distances(trailhead, self.successors) if self.is_goal(loc))
 
-    def bfs_part2(self, initial: T) -> int:
-        """Breadth First Search for part 2
-        This adjusted version of a BFS is used to count the number of distinct paths to the goal
+    def trailhead_rating(self, trailhead: Location) -> int:
+        """The number of distinct hiking trails from the trailhead to any height 9 location (part 2).
+
+        The height strictly increases on every step, so the trails form a Directed Acyclic Graph (DAG)
+        and the number of paths can be counted with memoization (shared between all the trailheads).
         """
-        if self.grid[initial.row][initial.col] == 9:
-            return 1
-        if initial in self.distinct_paths:
-            return self.distinct_paths[initial]
-        answer = 0
-        for child in self.successors(initial):
-            answer += self.bfs_part2(child)
-        self.distinct_paths[initial] = answer
-        return answer
+        return count_paths_with_mandatory_dag(trailhead, self.is_goal, self.successors, memo=self.distinct_paths)
 
     def part_1(self):
-        answer = 0
-        for start in self.starts:
-            solution = self.bfs_part1(start)
-            if solution:
-                answer += solution
-        return answer
+        return sum(self.trailhead_score(start) for start in self.starts)
 
     def part_2(self):
-        answer = 0
-        for start in self.starts:
-            solution = self.bfs_part2(start)
-            if solution:
-                answer += solution
-        return answer
+        return sum(self.trailhead_rating(start) for start in self.starts)
 
 
 @debug

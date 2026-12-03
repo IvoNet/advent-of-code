@@ -5,18 +5,25 @@ from __future__ import annotations
 __author__ = "Ivo Woltring"
 __copyright__ = "Copyright (c) 2021 Ivo Woltring"
 __license__ = "Apache 2.0"
-__doc__ = """"""
+__doc__ = """
+In this puzzle it is not important if you have already been to a certain location as doors can open and close
+becoming "walls" or open spaces again. The search is interested in the actual path being walked, so the
+state is the location together with the path walked to get there.
+- part 1: the shortest path is found with a Breadth First Search (BFS)
+- part 2: the longest path is found by walking all the paths (`longest_path`).
+  Reaching the vault ends a path, otherwise this search would never end.
+"""
 
 import os
 import sys
 import unittest
 from pathlib import Path
-from typing import NamedTuple, TypeVar
+from typing import Iterator, NamedTuple, TypeVar
 
-from ivonet.collection import Queue
 from ivonet.files import read_data
 from ivonet.hexa import mdfive
 from ivonet.iter import ints
+from ivonet.search import bfs, longest_path
 
 sys.dont_write_bytecode = True
 
@@ -34,6 +41,15 @@ def _(*args, end="\n"):
 class Location(NamedTuple):
     x: int
     y: int
+
+
+START = Location(0, 0)
+VAULT = Location(3, 3)
+
+
+class State(NamedTuple):
+    location: Location
+    path: str
 
 
 def md5_four(passcode, pth):
@@ -65,40 +81,24 @@ def surrounding(loc: Location, passcode: str, pth: str, goal):
         yield Location(loc.x, loc.y - 1), "U"
 
 
-def bfs(passcode, initial=Location(0, 0), goal=Location(3, 3), part1=True):
-    """A BFS.
-    in this puzzle it is not important if you have already been to a certain location as doors can open and close
-    becoming "walls" op open spaces again.
-    This algorithm is interested in the actual path being walked.
-    The bfs had to be adjusted to accommodate that goal and for part two
-    I had to walk all of it and only end after walking all paths thereby finding the longest.
-    In order to do that I had to add the goal test to the surroundings function to otherwise it will never end.
-    """
-    q = Queue()
-    q.push((initial, ""))
-    visited = set()
-    longest = 0
-    while not q.empty:
-        p, pth = q.pop()
-        if p == goal:
-            if part1:
-                return pth
-            else:
-                longest = max(longest, len(pth))
-        visited.add(pth)
-        for loc, d in surrounding(p, passcode, pth, goal):
-            new_path = pth + d
-            if new_path not in visited:
-                q.push((loc, new_path))
-    return longest
+def successors(state: State, passcode: str) -> Iterator[State]:
+    """All the states reachable through an open door from the current state."""
+    for location, direction in surrounding(state.location, passcode, state.path, VAULT):
+        yield State(location, state.path + direction)
 
 
 def part_1(source):
-    return bfs(source)
+    solution = bfs(State(START, ""),
+                   lambda state: state.location == VAULT,
+                   lambda state: successors(state, source))
+    return solution.state.path
 
 
 def part_2(source):
-    return bfs(source, part1=False)
+    solution = longest_path(State(START, ""),
+                            lambda state: state.location == VAULT,
+                            lambda state: ((child, 1) for child in successors(state, source)))
+    return solution.cost
 
 
 class UnitTests(unittest.TestCase):

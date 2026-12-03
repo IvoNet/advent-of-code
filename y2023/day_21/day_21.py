@@ -20,6 +20,7 @@ from typing import Callable, Sequence
 
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs_distances
 
 collections.Callable = collections.abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -89,37 +90,33 @@ def unbounded_invalid_test(grid, nr, nc):
 
 def bfs(start, grid, max_steps, invalid=None) -> int:
     """
-    Perform a Breadth-First Search (BFS) on the grid from the start position.
+    Perform a Breadth First Search (BFS) on the grid from the start position.
 
-    The BFS explores all reachable positions in the grid in exactly `max_steps` steps.
+    Counts all reachable positions in the grid in exactly `max_steps` steps.
     A position is considered reachable if it is a garden plot (".") and not a rock ("#").
+    A position reached in fewer steps can also be reached in exactly `max_steps` steps if the difference is
+    even (just step back and forth), so the positions with a distance of at most `max_steps` and with the
+    same parity (even / odd) as `max_steps` are counted.
 
     Args:
         start (tuple): The starting position as a tuple of (row, column).
         grid (list): The grid as a 2D list of strings. Each string can be ".", "#", or "S".
         max_steps (int): The maximum number of steps to take from the start position.
+        invalid (Callable): invalid(grid, row, column) returns True if the position can not be stepped on.
 
     Returns:
-        set: A set of all positions that can be reached in exactly `max_steps` steps from the start position.
+        int: The number of positions that can be reached in exactly `max_steps` steps from the start position.
     """
-    queue = collections.deque([(start, max_steps)])  # Add step count to queue
-    visited = {start}
-    answer = set()
-    while queue:
-        (r, c), steps = queue.popleft()
 
-        if steps % 2 == 0:  # even steps are always possible to do in even steps (64)
-            answer.add((r, c))
-        if steps == 0:
-            continue
-
+    def successors(position):
+        r, c = position
         for dr, dc in ((0, 1), (0, -1), (1, 0), (-1, 0)):
             nr, nc = r + dr, c + dc
-            if invalid(grid, nr, nc) or (nr, nc) in visited:
-                continue
-            visited.add((nr, nc))
-            queue.append(((nr, nc), steps - 1))
-    return len(answer)
+            if not invalid(grid, nr, nc):
+                yield nr, nc
+
+    distances = bfs_distances(start, successors, max_depth=max_steps)
+    return sum(1 for distance in distances.values() if distance % 2 == max_steps % 2)
 
 
 def try_sequence(grid, start, samples=6, odd=True):

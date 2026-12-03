@@ -15,29 +15,25 @@ So combining the successors function with the is_empty test and voila a virtual 
 I still like my first solution a lot more as it can actually print a representation of its state
 and the path, so I will keep both.
 
-The first solution is also more generic except for the fact that I could not incorporate the second type of goal test
-(testing for length) without changing the signature of the bfs function.
+Both solutions use the Breadth First Search (BFS) of the search library: `bfs` for part 1 and
+`bfs_distances` (everything reachable within 50 steps) for part 2.
 """
 
 import os
 import unittest
 from pathlib import Path
-from queue import Queue
-from typing import Optional, Set, NamedTuple, TypeVar
+from typing import NamedTuple
 
 import sys
 
-from ivonet.collection import Queue
 from ivonet.files import read_data
 from ivonet.grid import neighbors_defined_grid, Location
 from ivonet.iter import ints
-from ivonet.search import node_to_path, Node
+from ivonet.search import bfs, bfs_distances, node_to_path
 
 sys.dont_write_bytecode = True
 
 DEBUG = False
-
-T = TypeVar("T")
 
 
 # noinspection DuplicatedCode
@@ -63,35 +59,15 @@ def successors(loc: Point, favorite_number):
             if is_empty(coord.col, coord.row, favorite_number)]
 
 
-def bfs(initial: T, goal: Point | int, favorite_nr: int, part_1=True) -> Optional[Node[T]] | int:
-    """Standard bfs function but with a few small adjustments
-    especially in the testing of the goal.
-    """
-    frontier: Queue[Node[T]] = Queue()
-    frontier.push(Node(initial, None))
-    explored: Set[T] = {initial}
-
-    while not frontier.empty:
-        current_node: Node[T] = frontier.pop()
-        current_state: T = current_node.state
-        if part_1 and goal == current_state:
-            return current_node
-        if not part_1 and len(node_to_path(current_node)) > goal:
-            return len(explored)
-        for child in successors(current_state, favorite_number=favorite_nr):
-            if child in explored:
-                continue
-            explored.add(child)
-            frontier.push(Node(child, current_node))
-    return None
-
-
 def part_1(source, goal: Point = Point(31, 39)):
-    return len(node_to_path(bfs(Point(1, 1), goal, int(source), part_1=True))) - 1
+    favorite_number = int(source)
+    solution = bfs(Point(1, 1), lambda loc: loc == goal, lambda loc: successors(loc, favorite_number))
+    return len(node_to_path(solution)) - 1
 
 
 def part_2(source):
-    return bfs(Point(1, 1), 50, int(source), part_1=False)
+    favorite_number = int(source)
+    return len(bfs_distances(Point(1, 1), lambda loc: successors(loc, favorite_number), max_depth=50))
 
 
 class UnitTests(unittest.TestCase):

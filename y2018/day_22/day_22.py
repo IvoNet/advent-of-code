@@ -11,17 +11,18 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from typing import Optional, TypeVar
+from typing import Iterator, NamedTuple, Optional
 
-from ivonet.collection import PriorityQueue
 from ivonet.files import read_rows
 from ivonet.grid import Location, DIRECTIONS
 from ivonet.iter import ints, rangei
-from ivonet.search import Node
-
-T = TypeVar('T')
+from ivonet.search import Node, dijkstra
 
 sys.dont_write_bytecode = True
+
+NEITHER, TORCH, CLIMBING_GEAR = 0, 1, 2
+MOVE_TIME = 1
+SWITCH_TIME = 7
 
 DEBUG = True
 
@@ -30,6 +31,12 @@ DEBUG = True
 def _(*args, end="\n"):
     if DEBUG:
         print(" ".join(str(x) for x in args), end=end)
+
+
+class Equipped(NamedTuple):
+    """Where we are and the tool we have equipped."""
+    location: Location
+    tool: int
 
 
 class ModeMaze:
@@ -82,36 +89,28 @@ class ModeMaze:
         """
         return self.region_type(loc) != tool
 
-    def heuristic(self, loc) -> float:
-        ...
+    def heuristic(self, state: Equipped) -> int:
+        """Manhattan distance to the target plus the time to switch to the torch if needed."""
+        distance = abs(state.location.row - self.target.row) + abs(state.location.col - self.target.col)
+        return distance + (0 if state.tool == TORCH else SWITCH_TIME)
 
-    def goal_test(self, loc) -> bool:
-        ...
+    def goal_test(self, state: Equipped) -> bool:
+        """At the target with the torch equipped."""
+        return state.location == self.target and state.tool == TORCH
 
-    def successors(self, loc) -> list[Location]:
-        ...
+    def successors(self, state: Equipped) -> Iterator[tuple[Equipped, int]]:
+        """Switch to the other tool allowed here (7 minutes) or move with the current tool (1 minute)."""
+        for tool in (NEITHER, TORCH, CLIMBING_GEAR):
+            if tool != state.tool and self.is_allowed_tool(state.location, tool):
+                yield Equipped(state.location, tool), SWITCH_TIME
+        for direction in "NESW":
+            neighbor = state.location + DIRECTIONS[direction]
+            if neighbor.row >= 0 and neighbor.col >= 0 and self.is_allowed_tool(neighbor, state.tool):
+                yield Equipped(neighbor, state.tool), MOVE_TIME
 
-    def cost(self, loc) -> int:
-        ...
-
-    def astar(self, initial: T) -> Optional[Node[T]]:
-        frontier: PriorityQueue[Node[T]] = PriorityQueue()
-        frontier.push(Node(initial, None, 0.0, self.heuristic(initial)))
-        explored: dict[T, float] = {initial: 0.0}
-
-        while not frontier.empty:
-            current_node: Node[T] = frontier.pop()
-            current_state: T = current_node.state
-            # if we found the goal, we're done
-            if self.goal_test(current_state):
-                return current_node
-            for child in self.successors(current_state):
-                new_cost: float = current_node.cost + self.cost(current_state)
-
-                if child not in explored or explored[child] > new_cost:
-                    explored[child] = new_cost
-                    frontier.push(Node(child, current_node, new_cost, self.heuristic(child)))
-        return None
+    def astar(self, initial: Equipped) -> Optional[Node[Equipped]]:
+        """The fastest way to the target: Dijkstra with the heuristic, so A* (A-star)."""
+        return dijkstra(initial, self.goal_test, self.successors, self.heuristic)
 
 
 def part_1(source):

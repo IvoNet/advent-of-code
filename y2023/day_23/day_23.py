@@ -24,6 +24,7 @@ from ivonet.files import read_rows
 from ivonet.graph import WeightedGraph
 from ivonet.grid import is_within_bounds
 from ivonet.iter import ints
+from ivonet.search import bfs_distances, longest_path, node_to_path
 
 collections.Callable = collections.abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -63,7 +64,6 @@ class LongWalk:
     def __init__(self, source):
         self.grid, self.start, self.goal = parse(source)
         self.graph: WeightedGraph = WeightedGraph()
-        self.seen = set()
         self.crossroads = [self.start, self.goal]
         self.__find_crossroads()
         p(f"crossroads: {self.crossroads}")
@@ -102,59 +102,45 @@ class LongWalk:
         This method creates a Graph representation of the grid.
 
         The method iterates over all the crossroads (points in the grid where you can go in 3 or more directions)
-        and adds them as vertices to the graph. Then, for each crossroad, it performs a depth-first search (DFS)
-        to find all other crossroads that can be reached from the current crossroad. For each reachable crossroad,
-        it adds an edge to the graph between the current crossroad and the reachable crossroad, with the weight of
-        the edge being the distance between the two crossroads.
-
-        The method uses a stack to perform the DFS. It starts by pushing the current crossroad into the stack.
-        Then, it enters a loop that continues until the stack is empty. In each iteration of the loop, it pops a
-        point from the stack, and if this point is a crossroad, it adds an edge to the graph. Otherwise, it pushes
-        all neighboring points that have not been visited yet into the stack.
-
-        The method uses a set to keep track of visited points to avoid visiting the same point more than once.
+        and adds them as vertices to the graph. Then, for each crossroad, it performs a Breadth First Search (BFS)
+        to find all other crossroads that can be reached from the current crossroad without passing another
+        crossroad (the search does not continue past a crossroad). For each reachable crossroad, it adds an edge
+        to the graph between the current crossroad and the reachable crossroad, with the weight of the edge being
+        the distance between the two crossroads.
 
         This method does not return anything. It modifies the `graph` attribute of the `LongWalk` object.
         """
         for sr, sc in self.crossroads:
             self.graph.add_vertex((sr, sc))
 
-        for sr, sc in self.crossroads:
-            stack = [(0, sr, sc)]
-            seen = {(sr, sc)}
+        crossroads = set(self.crossroads)
+        for crossroad in self.crossroads:
+            def successors(position):
+                if position != crossroad and position in crossroads:
+                    return []
+                return get_non_sloped_neighbors(self.grid, *position)
 
-            while stack:
-                n, r, c = stack.pop()
-
-                if n != 0 and (r, c) in self.crossroads:
-                    self.graph.add_edge_by_vertices((sr, sc), (r, c), n)
-                    continue
-
-                for nr, nc in directions(r, c):
-                    if (is_within_bounds(self.grid, nr, nc)
-                            and self.grid[nr][nc] != "#"
-                            and (nr, nc) not in seen):
-                        stack.append((n + 1, nr, nc))
-                        seen.add((nr, nc))
+            for position, distance in bfs_distances(crossroad, successors).items():
+                if position != crossroad and position in crossroads:
+                    self.graph.add_edge_by_vertices(crossroad, position, distance)
         p(f"graph: {self.graph}")
 
     def dfs(self, pt: tuple[int, int] = None):
+        """The longest hike from `pt` (default the start) to the goal over the graph of crossroads.
+
+        A Depth First Search (DFS) with backtracking (see `longest_path`) that never visits a crossroad twice.
+        The crossroads of the longest hike are stored in `self.path`.
+        """
         if pt is None:
             pt = self.start
-        self.path.append(pt)
-        if pt == self.goal:
-            return 0
-
-        m = -float("inf")
-
-        self.seen.add(pt)
-        nx: tuple[int, int]
-        for nx, weight in self.graph.neighbors_for_vertex_with_weights(pt):
-            if nx not in self.seen:
-                m = max(m, self.dfs(nx) + weight)
-        self.seen.remove(pt)
-        self.path.pop()
-        return m
+        neighbors = {crossroad: self.graph.neighbors_for_vertex_with_weights(crossroad)
+                     for crossroad in self.crossroads}
+        node = longest_path(pt, lambda crossroad: crossroad == self.goal, neighbors.__getitem__)
+        if node is None:
+            self.path = []
+            return -float("inf")
+        self.path = node_to_path(node)
+        return node.cost
 
 
 def get_sloped_neighbors(grid, row, col):
@@ -236,37 +222,23 @@ def dfs_longest_path(grid, start, end, neighbors_func=get_sloped_neighbors, debu
     - debug (bool, optional): A boolean flag used for debugging. If True, the function will print additional
       debug information. By default, it is False.
 
-    The function uses a stack to perform the DFS. It starts by pushing the start point into the stack.
-    Then, it enters a loop that continues until the stack is empty. In each iteration of the loop, it pops
-    a point from the stack, and if this point is the end point, it updates the longest path length if the
-    current path length is longer. Otherwise, it pushes all neighboring points that have not been visited
-    yet into the stack.
-
-    The function uses a set to keep track of visited points to avoid visiting the same point more than once.
-    It also uses a variable to keep track of the length of the longest path found so far.
+    The search itself is the `longest_path` Depth First Search (DFS) with backtracking of the ivonet library.
+    It tries every path from the start point that never visits the same point twice and remembers the longest
+    one that ends at the end point. Every step has a length of 1.
 
     The `neighbors_func` parameter allows customizing the way neighboring points are determined. This can be
     used to change the behavior of the function to handle different types of grids or different rules for moving
     from one point to another.
     """
-    visited = set()
-    visualisation = []
-    stack = [(start, 0, visited)]
-    longest = 0
-    while stack:
-        (r, c), length, visited = stack.pop()
-        if (r, c) == end:
-            if length > longest:
-                visualisation = visited | {start, end}
-                p("Possible longest:", length)
-                longest = length
-            continue
-        for loc in neighbors_func(grid, r, c):
-            if loc not in visited:
-                stack.append((loc, length + 1, visited | {loc}))
+    node = longest_path(start,
+                        lambda position: position == end,
+                        lambda position: ((neighbor, 1) for neighbor in neighbors_func(grid, *position)))
+    if node is None:
+        return 0
+    p("Longest:", node.cost)
     if debug:
-        visualize(grid, visualisation)
-    return longest
+        visualize(grid, set(node_to_path(node)))
+    return node.cost
 
 
 def part_1(source: str | list[str]) -> int | None:

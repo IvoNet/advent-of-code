@@ -16,12 +16,11 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from typing import TypeVar, Generic
+from typing import Iterator
 
-from ivonet.collection import PriorityQueue
 from ivonet.files import read_int_matrix
-from ivonet.grid import Location
 from ivonet.iter import ints
+from ivonet.search import Node, dijkstra, node_to_path
 
 DIRECTIONS = [(0, 1), (1, 0), (0, -1), (-1, 0)]  # right, down, left, up
 
@@ -29,7 +28,9 @@ collections.Callable = collections.abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
 
 DEBUG = False
-T = TypeVar('T')
+
+# (row, column, index in DIRECTIONS or None at the start, steps taken in that direction)
+State = tuple[int, int, int | None, int]
 
 
 # noinspection DuplicatedCode
@@ -38,180 +39,68 @@ def _(*args, end="\n", sep=" "):
         print(sep.join(str(x) for x in args), end=end)
 
 
-def node_to_path(node: Node) -> list[Location]:
-    """
-    Returns the path from the node to the start node
-    :param node:
-    :return:
-    """
-    path: list[Location] = [node.location]
-    # work backwards from end to front
-    while node.parent is not None:
-        node = node.parent
-        path.append(node.location)
-    path.reverse()
-    return path
-
-
 def print_solution(solution_node: Node, source: list[list[int]]) -> None:
     if DEBUG:
         grid = [[str(element) for element in row] for row in source]
-        for loc in node_to_path(solution_node):
-            grid[loc.row][loc.col] = "#"
+        for row, col, _, _ in node_to_path(solution_node):
+            grid[row][col] = "#"
         for row in grid:
             print("".join(row))
 
 
-class Node(Generic[T]):
+def least_heat_loss(grid: list[list[int]], max_steps: int = 3, min_turn: int = 0) -> Node:
     """
-    Represents a node in the grid.
-    it has all the information needed to calculate the cost and the path to this node and keep track of the direction
-    """
-
-    def __init__(self, row: int, col: int, direction_row: int, direction_col: int, cost: int,
-                 parent: Node | None):
-        self.row = row
-        self.col = col
-        self.direction_row = direction_row
-        self.direction_col = direction_col
-        self.cost = cost
-        self.parent = parent
-
-    @property
-    def state(self) -> tuple[int, int, int, int, int]:
-        """
-        The state is the representation of the node in as a hashable tuple without the parent or the cost
-        this is important for the "explored" set as the cost will change but the state will not.
-        """
-        return self.row, self.col, self.direction_row, self.direction_col, self.steps
-
-    @property
-    def location(self) -> Location:
-        """
-        The location of the node in the grid. Needed for goal comparison.
-        """
-        return Location(self.row, self.col)
-
-    @property
-    def steps(self) -> int:
-        """
-        The number of steps taken to reach this node in a straight line in any direction as long as the direction is
-        the same.
-        This is needed to prevent going in the same direction for more than the allowed max steps in a direction.
-        We do not need to keep track of the number of steps as we can calculate it from the parent nodes.
-        """
-        nn = self
-        steps = 0
-        while nn.parent and self.direction_row == nn.direction_row and self.direction_col == nn.direction_col:
-            steps += 1
-            nn = nn.parent
-        return steps
-
-    def __lt__(self, other: Node) -> bool:
-        """
-        The priority queue needs to know which node is more important than the other.
-        In this case only the cost is important for that not the distance traveled (like manhattan distance)
-        """
-        return self.cost < other.cost
-
-    def __repr__(self) -> str:
-        return f"({self.row}, {self.col}) - ({self.direction_row}, {self.direction_col}) - {self.cost} - {self.steps} - {self.parent}"
-
-    def __eq__(self, other) -> bool:
-        if not isinstance(other, Node):
-            return False
-        return self.state == other.state
-
-    def __hash__(self) -> int:
-        return hash(self.state)
-
-
-def not_opposite(c_node, n_d_col, n_d_row):
-    return (n_d_row, n_d_col) != (-c_node.direction_row, -c_node.direction_col)
-
-
-def not_same(c_node, n_d_col, n_d_row):
-    return (n_d_row, n_d_col) != (c_node.direction_row, c_node.direction_col)
-
-
-def starting_point(node):
-    """
-    Only at the starting point is there no direction yet.
-    Feels a bit like a hack :-) but it works.
-    """
-    return (node.direction_row, node.direction_col) == (0, 0)
-
-
-def astar(grid: list[list[int]], max_steps: int = 3, min_turn: int = 0) -> Node:
-    """
-    Implements the A* search algorithm to find the shortest path in a grid.
+    Finds the path with the least heat loss from the top left to the bottom right of the grid using
+    the `dijkstra` search of the ivonet library.
 
     Parameters:
     grid (list[list[int]]): A 2D list representing the grid to be traversed. Each element in the grid represents the
                               cost in heat loss of visiting that cell.
     max_steps (int, optional): The maximum number of steps that can be taken in the same direction. Defaults to 3.
-    min_turn (int, optional): The minimum number of steps that must be taken before a turn can be made. Defaults to 0.
+    min_turn (int, optional): The minimum number of steps that must be taken before a turn can be made
+                              (or before the crucible can stop at the goal). Defaults to 0.
 
     Returns:
     Node: The goal node which contains the path from the start node to the goal node and the total cost.
 
-    The function works as follows:
-    1. It starts by defining the start and goal nodes. The start node is always at the top left of the grid (0, 0),
-       and the goal node is always at the bottom right of the grid.
-    2. It then creates an empty set `explored` to keep track of the nodes that have already been visited, and a
-       priority queue `priority_queue` to keep track of the nodes to be visited. The start node is added to the
-       priority queue.
-    3. The function then enters a loop that continues until the priority queue is empty. In each iteration of the loop,
-       it does the following:
-         - It pops a node from the priority queue. If this node is the goal node, it returns the node and ends
-           the function.
-         - If the node has already been explored, it skips the rest of the loop and moves on to the next iteration.
-         - If the node has not been explored, it adds the node to the set of explored nodes.
-         - If the current node has taken less than `max_steps` in its current direction and is not at the start, it
-           generates a new node in the same direction and adds it to the priority queue.
-         - If the current node has taken at least `min_turn` steps or is at the start, it generates new nodes in
-           all other valid directions and adds them to the priority queue.
-    4. If the function exits the loop without finding the goal node, it raises a `ValueError` indicating that no
-       solution was found.
+    The state of the search is (row, column, direction, steps taken in that direction) because the allowed moves
+    depend on how the crucible got to a cell and not only on the cell itself:
+    - At the start there is no direction yet, so every direction is possible.
+    - It can never reverse.
+    - It can continue in the same direction as long as it has taken less than `max_steps` steps in that direction.
+    - It can only turn after at least `min_turn` steps in the same direction.
+    The cost of a move is the heat loss of the cell moved into.
     """
     height: int = len(grid)
     width: int = len(grid[0])
-    goal = Location(height - 1, width - 1)
-    explored: set[tuple[int, int, int, int, int]] = set()
-    start: Node = Node(0, 0, 0, 0, 0, None)
-    priority_queue: PriorityQueue = PriorityQueue()
-    priority_queue.push(start)
 
-    while not priority_queue.empty:
-        cn = priority_queue.pop()  # current node
-        if cn.location == goal:
-            return cn
-        if cn.state in explored:
-            continue
-        explored.add(cn.state)
-        if cn.steps < max_steps and not starting_point(cn):
-            nr = cn.row + cn.direction_row  # new row
-            nc = cn.col + cn.direction_col  # new column
-            if 0 <= nr < height and 0 <= nc < width:  # check if the new node is within the grid
-                new_node: Node = Node(nr, nc, cn.direction_row, cn.direction_col,
-                                      cn.cost + grid[nr][nc], cn)
-                priority_queue.push(new_node)
+    def successors(state: State) -> Iterator[tuple[State, int]]:
+        row, col, direction, steps = state
+        for index, (direction_row, direction_col) in enumerate(DIRECTIONS):
+            if direction is not None:
+                if index == (direction + 2) % 4:  # reversing
+                    continue
+                if index == direction and steps >= max_steps:
+                    continue
+                if index != direction and steps < min_turn:
+                    continue
+            new_row, new_col = row + direction_row, col + direction_col
+            if 0 <= new_row < height and 0 <= new_col < width:
+                new_steps = steps + 1 if index == direction else 1
+                yield (new_row, new_col, index, new_steps), grid[new_row][new_col]
 
-        if cn.steps >= min_turn or starting_point(cn):
-            for n_d_row, n_d_col in DIRECTIONS:
-                if not_same(cn, n_d_col, n_d_row) and not_opposite(cn, n_d_col, n_d_row):
-                    nr = cn.row + n_d_row
-                    nc = cn.col + n_d_col
-                    if 0 <= nr < height and 0 <= nc < width:
-                        new_node = Node(nr, nc, n_d_row, n_d_col,
-                                        cn.cost + grid[nr][nc], cn)
-                        priority_queue.push(new_node)
+    def goal_test(state: State) -> bool:
+        row, col, _, steps = state
+        return row == height - 1 and col == width - 1 and steps >= min_turn
 
-    raise ValueError("This should not happen.")
+    solution = dijkstra((0, 0, None, 0), goal_test, successors)
+    if solution is None:
+        raise ValueError("This should not happen.")
+    return solution
 
 
 def part_1(source: list[list[int]]) -> int:
-    solution_node = astar(source, 3, 0)
+    solution_node = least_heat_loss(source, 3, 0)
 
     # Just for fun
     print_solution(solution_node, source)
@@ -220,7 +109,7 @@ def part_1(source: list[list[int]]) -> int:
 
 
 def part_2(source: list[list[int]]) -> int | None:
-    solution_node = astar(source, 10, 4)
+    solution_node = least_heat_loss(source, 10, 4)
 
     print_solution(solution_node, source)
 

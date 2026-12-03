@@ -12,6 +12,7 @@ from ivonet.calc import prod
 from ivonet.files import read_int_matrix
 from ivonet.grid import neighbors, neighbor_values, Location
 from ivonet.iter import ints
+from ivonet.search import connected_components
 
 BOUNDARY = 9
 
@@ -48,24 +49,13 @@ def part_1a(matrix):
 
 
 def part_2(matrix):
-    cache = []
-    smallest_points = part_1a(matrix)[1]
-    for coord in smallest_points:
-        queue = neighbors(matrix, coord, diagonal=False)
-        basin = [coord, ]
-        running = True
-        while running:
-            try:
-                loc = queue.pop()
-                if matrix[loc.row][loc.col] != BOUNDARY and loc not in basin:
-                    basin.append(loc)
-                    nb2 = neighbors(matrix, loc, diagonal=False)
-                    [queue.append(n) for n in nb2 if n not in queue and n not in basin]
-            except IndexError:
-                running = False
-            if basin not in cache:
-                cache.append(basin)
-    return prod(len(x) for x in sorted(cache, key=len, reverse=True)[0:3])
+    def same_basin(loc: Location) -> list[Location]:
+        return [n for n in neighbors(matrix, loc, diagonal=False) if matrix[n.row][n.col] != BOUNDARY]
+
+    # every location that is not a 9 belongs to exactly one basin
+    cells = (Location(h, w) for h, row in enumerate(matrix) for w, x in enumerate(row) if x != BOUNDARY)
+    basins = connected_components(cells, same_basin)
+    return prod(len(x) for x in sorted(basins, key=len, reverse=True)[0:3])
 
 
 class UnitTests(unittest.TestCase):

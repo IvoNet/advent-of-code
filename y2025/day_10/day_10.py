@@ -82,13 +82,7 @@ class Machine:
         initial_state = [False] * len(self.indicator_lights)
         result_node = bfs(initial_state, goal_test, successors)
         if result_node:
-            path = []
-            node = result_node
-            while node:
-                path.append(node.state)
-                node = node.parent
-            path.reverse()
-            return path
+            return node_to_path(result_node)
         return []
 
     def part_1(self):

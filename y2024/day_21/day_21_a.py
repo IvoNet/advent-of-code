@@ -16,7 +16,7 @@ NOTE!!! This one is NOT working correctly and it bugs me :-)
 
 import collections
 import unittest
-from collections import deque, abc, defaultdict
+from collections import abc, defaultdict
 from pathlib import Path
 
 import pyperclip
@@ -25,6 +25,7 @@ from ivonet.decorators import debug, memoize
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import all_shortest_paths
 
 collections.Callable = abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -38,34 +39,30 @@ def p(*args, end="\n", sep=" "):
         print(sep.join(str(x) for x in args), end=end)
 
 
+MOVES = {(-1, 0): "^", (1, 0): "v", (0, -1): "<", (0, 1): ">"}
+
+
 @memoize
 def bfs(grid, start, end):
-    """Breadth First Search
+    """Breadth First Search (BFS)
     to find all the shortest paths to a given end point on the numeric pad
     it returns the paths to get there in the form of directions ><^v.
     """
     height = len(grid)
     width = len(grid[0])
-    queue = deque([(start, "")])
-    visited = set()
-    shortest_paths = []
-    shortest_length = float('inf')
 
-    while queue:
-        (row, col), path = queue.popleft()
-        if (row, col) == end:
-            if len(path) < shortest_length:
-                shortest_length = len(path)
-                shortest_paths = [path]
-            elif len(path) == shortest_length:
-                shortest_paths.append(path)
-            continue
-        for dr, dc, direction in zip([-1, 1, 0, 0], [0, 0, -1, 1], "^v<>"):
+    def successors(position):
+        row, col = position
+        for dr, dc in MOVES:
             new_row, new_col = row + dr, col + dc
             if new_row in range(height) and new_col in range(width) and grid[new_row][new_col] != " ":
-                if (new_row, new_col) not in visited or len(path) + 1 <= shortest_length:
-                    visited.add((new_row, new_col))
-                    queue.append(((new_row, new_col), path + direction))
+                yield (new_row, new_col), 1
+
+    shortest_length, paths = all_shortest_paths(start, lambda position: position == end, successors)
+    shortest_paths = ["".join(MOVES[(r2 - r1, c2 - c1)] for (r1, c1), (r2, c2) in zip(path, path[1:]))
+                      for path in paths]
+    # the same order as a breadth first search trying the directions in ^v<> order would find them
+    shortest_paths.sort(key=lambda directions: ["^v<>".index(direction) for direction in directions])
     return shortest_length, shortest_paths
 
 

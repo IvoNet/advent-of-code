@@ -11,17 +11,15 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from typing import TypeVar, Set, Optional, NamedTuple
+from typing import NamedTuple
 
-from ivonet.collection import Queue
 from ivonet.files import read_data
 from ivonet.iter import ints
-from ivonet.search import Node, node_to_path
+from ivonet.search import bfs, node_to_path
 
 sys.dont_write_bytecode = True
 
 DEBUG = False
-T = TypeVar('T')
 
 
 # noinspection DuplicatedCode
@@ -54,26 +52,6 @@ def get_neighbors(loc: Location, with_self=False):
 class Location(NamedTuple):
     row: float
     col: float
-
-
-def bfs(initial: T, goal: T) -> Optional[Node[T]]:
-    """Breath first search
-    """
-    frontier: Queue[Node[T]] = Queue()
-    frontier.push(Node(initial, None))
-    explored: Set[T] = {initial}
-
-    while not frontier.empty:
-        current_node: Node[T] = frontier.pop()
-        current_state: T = current_node.state
-        if current_state == goal:
-            return current_node
-        for child in get_neighbors(current_state):
-            if child in explored:  # skip children we already explored
-                continue
-            explored.add(child)
-            frontier.push(Node(child, current_node))
-    return None
 
 
 def hexagon_distance(row, col):
@@ -130,7 +108,8 @@ def part_1(source):
         col += c
         _(row, col)
 
-    solution = bfs(Location(0, 0), Location(row, col))
+    goal = Location(row, col)
+    solution = bfs(Location(0, 0), lambda loc: loc == goal, get_neighbors)
     path = node_to_path(solution)
     _(path)
     return len(path) - 1

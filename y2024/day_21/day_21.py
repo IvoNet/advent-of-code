@@ -12,7 +12,6 @@ you can find that here: https://github.com/IvoNet/advent-of-code/tree/master/ivo
 """
 
 import collections
-import heapq
 import unittest
 from pathlib import Path
 from typing import NamedTuple
@@ -23,6 +22,7 @@ from ivonet.decorators import debug
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import dijkstra
 
 collections.Callable = collections.abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -58,14 +58,6 @@ def get_key(pad, p1):
     return pad[r][c]
 
 
-def get_numeric_key(key):
-    return get_key(NUMERIC_KEYPAD, key)
-
-
-def get_direction_key(key):
-    return get_key(DIRECTIONAL_KEYPAD, key)
-
-
 def apply_pad(pad, p, move):
     r, c = p
     if move == 'A':
@@ -78,14 +70,6 @@ def apply_pad(pad, p, move):
         return (r, c + 1), None
     if move == 'v':
         return (r + 1, c), None
-
-
-def apply_numerical_keypad(p, move):
-    return apply_pad(NUMERIC_KEYPAD, p, move)
-
-
-def apply_directional_pad(p, move):
-    return apply_pad(DIRECTIONAL_KEYPAD, p, move)
 
 
 def loc(pad, key):
@@ -104,20 +88,6 @@ def get_direction_loc(key):
     return loc(DIRECTIONAL_KEYPAD, key)
 
 
-class VisitedKey(NamedTuple):
-    direction: str
-    previous_direction: str
-    robots: int
-
-
-class BFSKey(NamedTuple):
-    distance: int
-    start: tuple[int, int]
-    end: str
-    out: str
-    path: str
-
-
 class Cost(NamedTuple):
     distance: int
     start: str
@@ -134,68 +104,45 @@ class RendeerClassStarship:
         self.start_positions = {key: get_direction_loc(key) for key in
                                 self.directions}  # cheaper than calling get_direction_loc every time
 
-    def bfs(self, code):
-        start = BFSKey(0, get_numeric_loc("A"), 'A', '', '')
-        queue = []
-        heapq.heappush(queue, start)
-        visited = {}
-        while queue:
-            bk = heapq.heappop(queue)
-            if bk.out == code:
-                return bk.distance
-            if not code.startswith(bk.out):
-                continue
-            if get_numeric_key(bk.start) is None:
-                continue
-            key = VisitedKey(bk.start, bk.end, bk.out)
-            if key in visited:
-                continue
-            visited[key] = bk.distance
+    def presses(self, pad, start, target, robots):
+        """The minimal number of button presses (by you) needed to type the target on the pad.
+
+        Dijkstra over the state (position on the pad, last move, output so far). The cost of a move
+        is the number of presses it takes on your own keypad through the `robots` directional keypads
+        in between. States on the gap or with an output that is not the start of the target are skipped.
+        """
+
+        def successors(state):
+            position, previous_move, output = state
             for move in self.directions:
-                new_out = bk.out
-                new_start, output = apply_numerical_keypad(bk.start, move)
-                if output is not None:
-                    new_out = bk.out + output
-                cost_move = self.extra_robots_cost(move, bk.end, self.robots)
-                heapq.heappush(queue, BFSKey(bk.distance + cost_move, new_start, move, new_out, bk.path))
+                new_position, key = apply_pad(pad, position, move)
+                new_output = output + key if key is not None else output
+                if get_key(pad, new_position) is not None and target.startswith(new_output):
+                    yield (new_position, move, new_output), self.extra_robots_cost(move, previous_move, robots)
+
+        return dijkstra((start, 'A', ''), lambda state: state[2] == target, successors).cost
+
+    def code_cost(self, code):
+        """The minimal number of button presses needed to type the code on the numeric keypad."""
+        return self.presses(NUMERIC_KEYPAD, get_numeric_loc("A"), code, self.robots)
 
     def extra_robots_cost(self, direction, previous_direction, robots):
+        """The number of presses (by you) it takes to press `direction` on a directional keypad
+        when that keypad was last used to press `previous_direction`, with `robots` directional keypads in between.
+        """
         key = (direction, previous_direction, robots)
         if key in self.memory:
             return self.memory[key]
         if robots == 0:
             return 1
-        else:
-            queue = []
-            start_pos = self.start_positions[previous_direction]
-            heapq.heappush(queue, [0, start_pos, 'A', '', ''])
-            visited = {}
-            while queue:
-                d, p, prev, out, path = heapq.heappop(queue)
-                if get_direction_key(p) is None:
-                    continue
-                if out == direction:
-                    self.memory[key] = d
-                    return d
-                elif len(out) > 0:
-                    continue
-                seen_key = (p, prev)
-                if seen_key in visited:
-                    continue
-                visited[seen_key] = d
-                for move in self.directions:
-                    new_p, output = apply_directional_pad(p, move)
-                    cost_move = self.extra_robots_cost(move, prev, robots - 1)
-                    new_d = d + cost_move  # len(cost_move)
-                    new_out = out
-                    if output is not None:
-                        new_out = new_out + output
-                    heapq.heappush(queue, [new_d, new_p, move, new_out, path])
+        self.memory[key] = self.presses(DIRECTIONAL_KEYPAD, self.start_positions[previous_direction], direction,
+                                        robots - 1)
+        return self.memory[key]
 
     def process(self):
         answer = 0
         for line in self.source:
-            sol = self.bfs(line)
+            sol = self.code_cost(line)
             answer += sol * ints(line)[0]
         return answer
 

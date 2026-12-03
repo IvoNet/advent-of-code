@@ -15,7 +15,7 @@ import collections
 import os
 import sys
 import unittest
-from collections import deque, abc
+from collections import abc
 from pathlib import Path
 
 import pyperclip
@@ -24,6 +24,7 @@ from ivonet.decorators import debug
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import bfs_distances
 
 collections.Callable = abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -99,28 +100,17 @@ class Robot:
         1. Check for Box:
             - If the next cell (nr, nc) contains a box, the robot needs to move it.
 
-        2. Initialize Queue and Seen Set:
-            - A queue (deque) is initialized to keep track of cells to process.
-            - The robot's current position is added to the queue.
-            - A set (seen) is initialized to keep track of visited cells.
-            - A flag (is_move_possible) is set to True to indicate if the move is possible.
+        2. Find all the cells that need to move (seen):
+            - A Breadth First Search (BFS) (`bfs_distances`) starts at the robot's current position.
+            - The successors of a cell are the cells it pushes: the next cell in the direction of movement
+              if it contains a box (O, [, or ]).
+            - For [, also the cell to the right (right box part).
+            - For ], also the cell to the left (left box part).
 
-        3. Process the Queue:
-            - While there are cells in the queue, process each cell.
-            - Dequeue a cell (rr, cc).
-            - If the cell has already been seen, skip it.
-            - Mark the cell as seen.
-            - Calculate the next cell (rrr, ccc) in the direction of movement.
+        3. Check for Obstacles:
+            - If the next cell of any of the cells to move is a wall (#), the move is not possible.
 
-        4. Check for Obstacles:
-            - If the next cell is a wall (#), set is_move_possible to False and break out of the loop.
-
-        5. Add Adjacent Cells to Queue:
-            - If the next cell contains a box (O, [, or ]), add it to the queue.
-            - For [, also add the cell to the right.
-            - For ], also add the cell to the left.
-
-        6. Move the Box(es):
+        4. Move the Box(es):
             - Sort the seen list to move the box(es) in the correct order.
             - While there are cells in the seen list, move the box(es) if the move is possible.
             - Update the grid with the new box position.
@@ -138,29 +128,19 @@ class Robot:
             self.col = nc
             return
         if self.grid[nr][nc] in ["O", "[", "]"]:  # box needs to be moved
-            queue = deque()
-            queue.append((self.row, self.col))
-            seen = set()
-            is_move_possible = True
-            while queue:
-                rr, cc = queue.popleft()
-                if (rr, cc) in seen:  # no need to check again
-                    continue
-                seen.add((rr, cc))
-                rrr = rr + dr
-                ccc = cc + dc
-                if self.grid[rrr][ccc] == "#":  # wall
-                    is_move_possible = False
-                    break
+            def pushed(cell):
+                rrr, ccc = cell[0] + dr, cell[1] + dc
                 if self.grid[rrr][ccc] == "O":  # box
-                    queue.append((rrr, ccc))
+                    yield rrr, ccc
                 if self.grid[rrr][ccc] == "[":  # left box part
-                    queue.append((rrr, ccc))
-                    queue.append((rrr, ccc + 1))  # right box part
+                    yield rrr, ccc
+                    yield rrr, ccc + 1  # right box part
                 if self.grid[rrr][ccc] == "]":  # right box part
-                    queue.append((rrr, ccc))
-                    queue.append((rrr, ccc - 1))  # left box part
-            if not is_move_possible:  # wall encountered
+                    yield rrr, ccc
+                    yield rrr, ccc - 1  # left box part
+
+            seen = bfs_distances((self.row, self.col), pushed)
+            if any(self.grid[rr + dr][cc + dc] == "#" for rr, cc in seen):  # wall encountered
                 return
             seen = sorted(seen)  # sort the seen list to move the box(es) in the correct order
             while seen:  # move the box(es) in the seen list if move is possible

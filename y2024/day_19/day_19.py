@@ -22,6 +22,7 @@ from ivonet.decorators import debug
 from ivonet.decorators import timer
 from ivonet.files import read_rows
 from ivonet.iter import ints
+from ivonet.search import count_paths_with_mandatory_dag
 
 collections.Callable = collections.abc.Callable  # type: ignore
 sys.dont_write_bytecode = True
@@ -45,18 +46,17 @@ class Towels:
 
     def valid_ways(self, design):
         """
-        Recursive function to calculate the number of valid ways to create a design with the available towels
+        Calculates the number of valid ways to create a design with the available towels.
+
+        Every towel matching the start of the (remaining) design leaves a shorter remaining design,
+        so the remaining designs form a Directed Acyclic Graph (DAG) and the valid ways are the
+        paths to the empty design (counted with memoization shared between all the designs).
         """
-        if design in self.valid:
-            return self.valid[design]
-        ans = 0
-        if not design:  # terminator
-            ans = 1
-        for towel in self.towels:
-            if design.startswith(towel):
-                ans += self.valid_ways(design[len(towel):])  # recursive call
-        self.valid[design] = ans
-        return ans
+
+        def successors(remaining):
+            return [remaining[len(towel):] for towel in self.towels if remaining.startswith(towel)]
+
+        return count_paths_with_mandatory_dag(design, lambda remaining: not remaining, successors, memo=self.valid)
 
     def part_1(self):
         return sum(1 for design in self.designs if self.valid_ways(design) > 0)
