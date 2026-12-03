@@ -10,9 +10,52 @@ __doc__ = """
 
 from collections import deque
 from heapq import heappush, heappop
-from typing import Generic, TypeVar, Deque, Iterable
+from typing import Generic, TypeVar, Deque, Hashable, Iterable, Sequence
 
 T = TypeVar('T')
+
+
+def cyclic_travel_distance(order: Sequence[Hashable], targets: Iterable[Hashable], *,
+                           farthest_first: bool = False) -> int:
+    """Count forward steps to visit the targets on a repeating cycle.
+
+    Start at the first item of ``order``, which must be nonempty and contain
+    distinct items. Each target must be in the cycle. Visiting the current
+    item means moving one full lap, not standing still.
+
+    By default, visit targets in the given order. With ``farthest_first=True``,
+    always visit the remaining target that takes the most forward steps.
+    This uses up repeats first (full laps), then picks the nearest remaining
+    item *behind* the current one. The distinct targets are therefore visited
+    in backward order from the start. Compared with one full lap per target,
+    the total steps saved equal the backward distance to the last such item.
+    Neither mode needs to store or rearrange the target sequence.
+
+    >>> cyclic_travel_distance("abcd", "bba")
+    8
+    >>> cyclic_travel_distance("abcd", "bba", farthest_first=True)
+    9
+    """
+    size = len(order)
+    if not size:
+        raise ValueError("the cycle must not be empty")
+    positions = {item: index for index, item in enumerate(order)}
+    if len(positions) != size:
+        raise ValueError("items in the cycle must be distinct")
+
+    distance = current = steps_saved = 0
+    for target in targets:
+        try:
+            index = positions[target]
+        except KeyError:
+            raise ValueError(f"{target!r} is not in the cycle") from None
+        if farthest_first:
+            distance += size
+            steps_saved = max(steps_saved, (-index) % size)
+        else:
+            distance += (index - current) % size or size
+            current = index
+    return distance - steps_saved
 
 
 class Stack(Generic[T]):

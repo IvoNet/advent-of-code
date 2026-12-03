@@ -50,10 +50,6 @@ def part_1(source) -> int | None:
 @debug
 @timer
 def part_2(source) -> int | None:
-    """Count squares with trees on all four corners, at any rotation.
-
-    See ``ivonet.grid.squares`` for an explanation of the algorithm.
-    """
     answer = count_squares(source, "#", rotated=True)
 
     if ENABLE_PCOPY:

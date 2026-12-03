@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 import pyperclip
+from ivonet.collection import cyclic_travel_distance
 from ivonet.decorators import debug
 from ivonet.decorators import timer
 from ivonet.files import read_rows
@@ -41,12 +42,7 @@ ORDER = "roygbv"
 @debug
 @timer
 def part_1(source) -> int | None:
-    answer = 0
-    for color in source:
-        distance = (ORDER.index(color) - answer) % len(ORDER)
-        if distance == 0:
-            distance = len(ORDER)
-        answer += distance
+    answer = cyclic_travel_distance(ORDER, source)
 
     if ENABLE_PCOPY:
         pyperclip.copy(str(answer))
@@ -56,17 +52,7 @@ def part_1(source) -> int | None:
 @debug
 @timer
 def part_2(source) -> int | None:
-    remaining = collections.Counter(source)
-    answer = 0
-    for _ in source:
-        current = answer % len(ORDER)
-        color = max(
-            (color for color, count in remaining.items() if count),
-            key=lambda color: (ORDER.index(color) - current) % len(ORDER) or len(ORDER),
-        )
-        distance = (ORDER.index(color) - current) % len(ORDER) or len(ORDER)
-        remaining[color] -= 1
-        answer += distance
+    answer = cyclic_travel_distance(ORDER, source, farthest_first=True)
 
     if ENABLE_PCOPY:
         pyperclip.copy(str(answer))

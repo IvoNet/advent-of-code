@@ -6,6 +6,7 @@ from ivonet.alphabet import base_26_encode_string, sum_letter_values_of_word, al
     base_26_decode_string
 from ivonet.calc import base_10_to_base_x, base_3
 from ivonet.cdll import CircularDoublyLinkedList
+from ivonet.collection import cyclic_travel_distance
 from ivonet.grid import squares, count_squares, Location
 from ivonet.hexa import number_as_word
 from ivonet.iter import consecutive_element_pairing
@@ -14,6 +15,25 @@ from ivonet.search import count_paths_with_mandatory_dag, astar, node_to_path, b
 from ivonet.str import sort_str, is_sorted, letters, OpenCloseTags, TagError
 
 TAG_ERROR = "Should have raised a TagError"
+
+
+class TestCyclicTravelDistance(TestCase):
+    def test_numeric_cycle_with_repeats_and_wraparound(self):
+        order = (10, 20, 30, 40, 50)
+        targets = [30, 50, 50, 30]
+        self.assertEqual(12, cyclic_travel_distance(order, iter(targets)))
+        self.assertEqual(17, cyclic_travel_distance(order, iter(targets), farthest_first=True))
+
+    def test_no_targets_and_full_laps(self):
+        for greedy in (False, True):
+            with self.subTest(farthest_first=greedy):
+                self.assertEqual(0, cyclic_travel_distance("abc", "", farthest_first=greedy))
+                self.assertEqual(6, cyclic_travel_distance("abc", "aa", farthest_first=greedy))
+
+    def test_invalid_cycle_or_target(self):
+        for order, targets in [("", ""), ("aba", "a"), ("ab", "c")]:
+            with self.subTest(order=order, targets=targets), self.assertRaises(ValueError):
+                cyclic_travel_distance(order, targets)
 
 
 class TestBase(TestCase):
