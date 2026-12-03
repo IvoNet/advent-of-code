@@ -11,7 +11,8 @@ from ivonet.grid import squares, count_squares, Location
 from ivonet.hexa import number_as_word
 from ivonet.iter import consecutive_element_pairing
 from ivonet.roman_numerals import roman
-from ivonet.search import count_paths_with_mandatory_dag, astar, node_to_path, bfs, dfs
+from ivonet.search import count_paths_with_mandatory_dag, astar, node_to_path, bfs, dfs, dijkstra, bfs_distances, \
+    dijkstra_distances, all_shortest_paths, longest_path, connected_components
 from ivonet.str import sort_str, is_sorted, letters, OpenCloseTags, TagError
 
 TAG_ERROR = "Should have raised a TagError"
@@ -543,6 +544,82 @@ class TestSearch(TestCase):
         path = node_to_path(node)
         self.assertEqual(path, [0, 1, 2])
         self.assertEqual(0, node.cost)
+
+    def test_dijkstra_cost_depends_on_the_move(self):
+        graph = {'A': [('B', 1), ('C', 5)], 'B': [('C', 1)], 'C': []}
+        node = dijkstra('A', lambda x: x == 'C', lambda x: graph[x])
+        self.assertEqual(['A', 'B', 'C'], node_to_path(node))
+        self.assertEqual(2, node.cost)
+
+    def test_dijkstra_with_heuristic_on_grid(self):
+        grid = ["...",
+                ".#.",
+                "..."]
+        goal = (2, 2)
+
+        def successors(state):
+            r, c = state
+            for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if 0 <= nr < 3 and 0 <= nc < 3 and grid[nr][nc] != "#":
+                    yield (nr, nc), 2 if nr != r else 1  # vertical moves are more expensive
+
+        node = dijkstra((0, 0), lambda x: x == goal, successors,
+                        heuristic=lambda x: abs(goal[0] - x[0]) + abs(goal[1] - x[1]))
+        self.assertEqual(6, node.cost)
+        self.assertIsNone(dijkstra((0, 0), lambda x: x == (1, 1), successors))
+
+    def test_bfs_distances_with_max_depth(self):
+        graph = {'A': ['B', 'C'], 'B': ['D'], 'C': ['D'], 'D': ['E'], 'E': [], 'F': ['A']}
+        self.assertEqual({'A': 0, 'B': 1, 'C': 1, 'D': 2, 'E': 3}, bfs_distances('A', lambda x: graph[x]))
+        self.assertEqual({'A': 0, 'B': 1, 'C': 1}, bfs_distances('A', lambda x: graph[x], max_depth=1))
+
+    def test_dijkstra_distances(self):
+        graph = {'A': [('B', 1), ('C', 4)], 'B': [('C', 1)], 'C': [('A', 1)], 'D': [('A', 1)]}
+        self.assertEqual({'A': 0, 'B': 1, 'C': 2}, dijkstra_distances('A', lambda x: graph[x]))
+
+    def test_all_shortest_paths(self):
+        graph = {'S': [('A', 1), ('B', 1), ('G', 3)], 'A': [('G', 1)], 'B': [('G', 1), ('H', 1)],
+                 'G': [], 'H': [('X', 5)], 'X': []}
+        cost, paths = all_shortest_paths('S', lambda x: x in 'GX', lambda x: graph[x])
+        self.assertEqual(2, cost)
+        self.assertCountEqual([['S', 'A', 'G'], ['S', 'B', 'G']], paths)
+        self.assertEqual((None, []), all_shortest_paths('S', lambda x: x == 'Z', lambda x: graph[x]))
+
+    def test_all_shortest_paths_with_multiple_goal_states(self):
+        # goal is a location reached from any direction (state = (location, direction))
+        graph = {('s', 'E'): [(('g', 'E'), 1), (('s', 'N'), 1000)],
+                 ('s', 'N'): [(('g', 'N'), 1)],
+                 ('g', 'E'): [], ('g', 'N'): []}
+        cost, paths = all_shortest_paths(('s', 'E'), lambda x: x[0] == 'g', lambda x: graph[x])
+        self.assertEqual(1, cost)
+        self.assertEqual([[('s', 'E'), ('g', 'E')]], paths)
+
+    def test_longest_path_never_revisits_a_state(self):
+        graph = {'A': [('B', 1), ('C', 1)], 'B': [('C', 1), ('D', 1)], 'C': [('B', 1), ('D', 5)], 'D': []}
+        node = longest_path('A', lambda x: x == 'D', lambda x: graph[x])
+        self.assertEqual(['A', 'B', 'C', 'D'], node_to_path(node))
+        self.assertEqual(7, node.cost)
+        self.assertIsNone(longest_path('A', lambda x: x == 'E', lambda x: graph[x]))
+
+    def test_connected_components(self):
+        grid = ["AAB",
+                "ABB",
+                "CCB"]
+
+        def same_plant(state):
+            r, c = state
+            for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if 0 <= nr < 3 and 0 <= nc < 3 and grid[nr][nc] == grid[r][c]:
+                    yield nr, nc
+
+        groups = connected_components(((r, c) for r in range(3) for c in range(3)), same_plant)
+        self.assertEqual([{(0, 0), (0, 1), (1, 0)},
+                          {(0, 2), (1, 1), (1, 2), (2, 2)},
+                          {(2, 0), (2, 1)}], groups)
+
+    def test_connected_components_do_not_overlap_with_directed_successors(self):
+        graph = {1: [], 2: [1], 3: []}
+        self.assertEqual([{1}, {2}, {3}], connected_components([1, 2, 3], lambda x: graph[x]))
 
 
 class TestGridSquares(TestCase):

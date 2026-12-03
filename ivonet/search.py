@@ -16,7 +16,10 @@
 from __future__ import annotations
 
 from collections import deque
-from typing import TypeVar, Iterable, Sequence, Generic, List, Callable, Any, Optional, Protocol
+from heapq import heappush, heappop
+from itertools import count
+from math import inf
+from typing import TypeVar, Iterable, Iterator, Sequence, Generic, List, Callable, Any, Optional, Protocol
 
 from ivonet.collection import PriorityQueue, Stack, Queue
 
@@ -157,6 +160,8 @@ def bfs(initial: T, goal_test: Callable[[T], bool], successors: Callable[[T], li
     - Year 2023 day 10
     - year 2024 day 18 - Twist with a new blockage every step
     - year 2025 day 10 - part 1 twist with not being a grid
+
+    Without a goal (distances, flood fill, reachable within n steps) see `bfs_distances`.
     """
     # frontier is where we've yet to go
     frontier: Queue[Node[T]] = Queue()
@@ -231,7 +236,9 @@ def astar(initial: T,
 
     is a dfs but you can provide a cost callback function that can direct your search
     - see 2021/Day15 of the Advent of Code for an implementation example
-    - see 2022/Day17 for an implementation with a twist (max steps in a direction and how many steps before turning)
+    - see 2023/Day17 for an implementation with a twist (max steps in a direction and how many steps before turning)
+
+    When the cost depends on the move itself (from -> to) and not only on the next state see `dijkstra`.
     """
     # frontier is where we've yet to go
     frontier: PriorityQueue[Node[T]] = PriorityQueue()
@@ -255,6 +262,287 @@ def astar(initial: T,
                 explored[k] = new_cost
                 frontier.push(Node(nb, current_node, new_cost, heuristic(nb)))
     return None  # went through everything and never found goal
+
+
+def dijkstra(initial: T,
+             goal_test: Callable[[T], bool],
+             successors: Callable[[T], Iterable[tuple[T, float]]],
+             heuristic: Optional[Callable[[T], float]] = None) -> Optional[Node[T]]:
+    """Cheapest path search where every step has its own cost (Dijkstra, or A* with a heuristic).
+
+    Unlike `astar`, where the cost only depends on the state you move into, here the
+    successors callback yields `(next_state, step_cost)` pairs. That way the cost can depend
+    on the transition itself, e.g. turning costs more than moving forward, or the cost of a
+    move depends on who moves and how far.
+
+    Args:
+        initial: the start state.
+        goal_test: returns True when a state is a goal.
+        successors: yields `(next_state, step_cost)` pairs; step costs must not be negative.
+        heuristic: optional admissible estimate of the remaining cost. When given the search
+            becomes A* (A-star); without it, it is plain Dijkstra.
+
+    Returns:
+        The goal Node (use `node.cost` for the total cost and `node_to_path(node)` for the path)
+        or None if the goal can not be reached.
+
+    Hand-rolled versions of this pattern can be found in:
+    - 2015 day 22 (spell casting, cost = mana per spell)
+    - 2018 day 22 (switching tools costs 7, moving costs 1)
+    - 2021 day 15 (dijkstra variants)
+    - 2021 day 23 (cost = distance moved * cost of the amphipod type)
+    - 2023 day 17 (state includes direction and steps taken in that direction)
+    - 2024 day 16 (turning costs 1000, moving forward costs 1)
+    - 2024 day 21 (keypad robots, cost of a move is computed recursively)
+    """
+    estimate = heuristic or (lambda _: 0)
+    frontier: PriorityQueue[Node[T]] = PriorityQueue()
+    frontier.push(Node(initial, None, 0, estimate(initial)))
+    best: dict[Any, float] = {_state_key(initial): 0}
+
+    while not frontier.empty:
+        current_node: Node[T] = frontier.pop()
+        if current_node.cost > best[_state_key(current_node.state)]:
+            continue  # a cheaper way to this state was already found
+        if goal_test(current_node.state):
+            return current_node
+        for child, step_cost in successors(current_node.state):
+            new_cost = current_node.cost + step_cost
+            k = _state_key(child)
+            if new_cost < best.get(k, inf):
+                best[k] = new_cost
+                frontier.push(Node(child, current_node, new_cost, estimate(child)))
+    return None
+
+
+def bfs_distances(initial: T,
+                  successors: Callable[[T], Iterable[T]],
+                  max_depth: Optional[int] = None) -> dict[Any, int]:
+    """Breadth First Search (BFS) without a goal: the number of steps to every reachable state.
+
+    Use it as a flood fill (the keys are all the reachable states), to count the states reachable
+    within `max_depth` steps, to find the furthest state, or to count how many goals can be reached.
+
+    Args:
+        initial: the start state.
+        successors: returns the states reachable in one step from a state.
+        max_depth: when given, states further than `max_depth` steps away are not explored.
+
+    Returns:
+        dict of state -> minimal number of steps from `initial` (`initial` itself has distance 0).
+        Unhashable states (e.g. lists) are converted to hashable keys (e.g. tuples).
+
+    Examples of this pattern:
+    - 2016 day 13 part 2: `len(bfs_distances(start, successors, max_depth=50))`
+    - 2020 day 7 part 1: every bag that can (eventually) contain the shiny gold bag
+    - 2023 day 10: `max(bfs_distances(start, successors).values())` is the furthest point of the loop
+    - 2023 day 16: every (row, column, direction) state a beam can reach
+    - 2023 day 21: plots reachable in exactly n steps are the ones with distance <= n and the same parity as n
+    - 2024 day 10 part 1: the number of reachable trail ends (height 9)
+    - 2024 day 20: distances from the start and from the end of the race track
+    """
+    distances: dict[Any, int] = {_state_key(initial): 0}
+    frontier: deque[tuple[T, int]] = deque([(initial, 0)])
+    while frontier:
+        state, distance = frontier.popleft()
+        if max_depth is not None and distance >= max_depth:
+            continue
+        for child in successors(state):
+            k = _state_key(child)
+            if k in distances:
+                continue
+            distances[k] = distance + 1
+            frontier.append((child, distance + 1))
+    return distances
+
+
+def dijkstra_distances(initial: T,
+                       successors: Callable[[T], Iterable[tuple[T, float]]]) -> dict[Any, float]:
+    """Dijkstra without a goal: the cheapest cost to every reachable state.
+
+    The weighted brother of `bfs_distances`. The successors callback yields
+    `(next_state, step_cost)` pairs, just like for `dijkstra`; step costs must not be negative.
+
+    Returns:
+        dict of state -> cheapest total cost from `initial` (`initial` itself costs 0).
+        Unhashable states (e.g. lists) are converted to hashable keys (e.g. tuples).
+
+    See also:
+    - 2024 day 20 (distances from start and end, combined with cheats)
+    """
+    best: dict[Any, float] = {_state_key(initial): 0}
+    tie_breaker = count()  # prevents comparing states when costs are equal
+    frontier: list[tuple[float, int, T]] = [(0, next(tie_breaker), initial)]
+    while frontier:
+        cost, _, state = heappop(frontier)
+        if cost > best[_state_key(state)]:
+            continue  # a cheaper way to this state was already found
+        for child, step_cost in successors(state):
+            new_cost = cost + step_cost
+            k = _state_key(child)
+            if new_cost < best.get(k, inf):
+                best[k] = new_cost
+                heappush(frontier, (new_cost, next(tie_breaker), child))
+    return best
+
+
+def all_shortest_paths(initial: T,
+                       goal_test: Callable[[T], bool],
+                       successors: Callable[[T], Iterable[tuple[T, float]]]
+                       ) -> tuple[Optional[float], list[list[T]]]:
+    """All the cheapest paths from `initial` to a goal, not just the first one found.
+
+    Dijkstra that remembers every predecessor reaching a state with the same lowest cost.
+    All goal states that can be reached for that lowest cost are collected, so the goal may
+    be a set of states (e.g. a location reached from any direction). Goal states are not
+    expanded any further. For unweighted searches let the successors yield `(state, 1)`.
+
+    Note:
+        The number of paths can grow exponentially (e.g. in an open grid), so only use it
+        when the number of cheapest paths is reasonable.
+
+    Args:
+        initial: the start state.
+        goal_test: returns True when a state is a goal.
+        successors: yields `(next_state, step_cost)` pairs; step costs must not be negative.
+
+    Returns:
+        (lowest cost, list of paths) where every path is a list of states from `initial` to a goal,
+        or (None, []) if no goal can be reached.
+
+    See also:
+    - 2024 day 16 part 2 (all tiles that are part of any best path)
+    - 2024 day 21 (day_21_a.py: all shortest paths between two keys of a keypad)
+    """
+    initial_key = _state_key(initial)
+    best: dict[Any, float] = {initial_key: 0}
+    predecessors: dict[Any, list[Any]] = {initial_key: []}
+    states: dict[Any, T] = {initial_key: initial}
+    goals: list[Any] = []
+    goal_cost: Optional[float] = None
+    tie_breaker = count()
+    frontier: list[tuple[float, int, T]] = [(0, next(tie_breaker), initial)]
+
+    while frontier:
+        cost, _, state = heappop(frontier)
+        k = _state_key(state)
+        if cost > best[k]:
+            continue  # a cheaper way to this state was already found
+        if goal_cost is not None and cost > goal_cost:
+            break  # every remaining path is more expensive than the best one found
+        if goal_test(state):
+            goal_cost = cost
+            goals.append(k)
+            continue
+        for child, step_cost in successors(state):
+            new_cost = cost + step_cost
+            child_key = _state_key(child)
+            lowest = best.get(child_key, inf)
+            if new_cost < lowest:
+                best[child_key] = new_cost
+                predecessors[child_key] = [k]
+                states[child_key] = child
+                heappush(frontier, (new_cost, next(tie_breaker), child))
+            elif new_cost == lowest:
+                predecessors[child_key].append(k)
+
+    paths: list[list[T]] = []
+    stack: list[tuple[Any, list[T]]] = [(goal, [states[goal]]) for goal in goals]
+    while stack:  # walk back from every goal through all the predecessors
+        k, reversed_path = stack.pop()
+        if k == initial_key:
+            paths.append(reversed_path[::-1])
+            continue
+        for predecessor in predecessors[k]:
+            stack.append((predecessor, reversed_path + [states[predecessor]]))
+    return goal_cost, paths
+
+
+def longest_path(initial: T,
+                 goal_test: Callable[[T], bool],
+                 successors: Callable[[T], Iterable[tuple[T, float]]]) -> Optional[Node[T]]:
+    """The most expensive (longest) path to a goal that never visits the same state twice.
+
+    Depth First Search (DFS) with backtracking over all simple paths, so it is exhaustive
+    and only feasible for small graphs or strongly restricted moves. Tip: compress long
+    corridors into weighted edges between crossroads first (see 2023 day 23 part 2).
+    Goal states end a path and are not expanded any further.
+    For unweighted searches let the successors yield `(state, 1)`.
+
+    Args:
+        initial: the start state.
+        goal_test: returns True when a state is a goal.
+        successors: yields `(next_state, step_cost)` pairs.
+
+    Returns:
+        The goal Node at the end of the longest path (use `node.cost` for its length and
+        `node_to_path(node)` for the path itself) or None if no goal can be reached.
+
+    See also:
+    - 2016 day 17 part 2 (longest path through the vault)
+    - 2023 day 23 (longest hike, with and without slopes)
+    """
+    root = Node(initial, None, 0)
+    if goal_test(initial):
+        return root
+    best: Optional[Node[T]] = None
+    on_path: set[Any] = {_state_key(initial)}
+    stack: list[tuple[Node[T], Iterator[tuple[T, float]]]] = [(root, iter(successors(initial)))]
+    while stack:
+        node, children = stack[-1]
+        for child, step_cost in children:
+            k = _state_key(child)
+            if k in on_path:
+                continue
+            child_node = Node(child, node, node.cost + step_cost)
+            if goal_test(child):
+                if best is None or child_node.cost > best.cost:
+                    best = child_node
+                continue
+            on_path.add(k)
+            stack.append((child_node, iter(successors(child))))
+            break
+        else:  # all children of this node are done, so backtrack
+            stack.pop()
+            on_path.discard(_state_key(node.state))
+    return best
+
+
+def connected_components(states: Iterable[T],
+                         successors: Callable[[T], Iterable[T]]) -> list[set[Any]]:
+    """Group states into connected components (regions) using a flood fill.
+
+    Every state not yet in a group starts a new group containing everything reachable from it
+    (via `bfs_distances`). The successors should be symmetric (if b is a successor of a, then a is a
+    successor of b); otherwise a group is "everything reachable from its first state that is not
+    already in an earlier group". The groups never overlap.
+
+    Args:
+        states: all the states to group (e.g. every cell of a grid).
+        successors: returns the neighbours that belong to the same group as the given state.
+
+    Returns:
+        list of groups (sets of states) in the order they were discovered.
+        Unhashable states (e.g. lists) are converted to hashable keys (e.g. tuples).
+
+    See also:
+    - 2021 day 9 part 2 (basins between the 9's)
+    - 2024 day 12 (garden regions and the number of sides of a region)
+    - ivonet.graph.Graph.connected_groups for the same on a Graph object
+    """
+    seen: set[Any] = set()
+
+    def not_seen_successors(state: T) -> Iterable[T]:
+        return (child for child in successors(state) if _state_key(child) not in seen)
+
+    groups: list[set[Any]] = []
+    for state in states:
+        if _state_key(state) in seen:
+            continue
+        group = set(bfs_distances(state, not_seen_successors))
+        seen |= group
+        groups.append(group)
+    return groups
 
 
 def all_the_paths_from_start_end(start, end, grid) -> list[list[tuple[int, int]]]:
