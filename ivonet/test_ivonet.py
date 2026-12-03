@@ -6,6 +6,7 @@ from ivonet.alphabet import base_26_encode_string, sum_letter_values_of_word, al
     base_26_decode_string
 from ivonet.calc import base_10_to_base_x, base_3
 from ivonet.cdll import CircularDoublyLinkedList
+from ivonet.grid import squares, count_squares, Location
 from ivonet.hexa import number_as_word
 from ivonet.iter import consecutive_element_pairing
 from ivonet.roman_numerals import roman
@@ -522,6 +523,39 @@ class TestSearch(TestCase):
         path = node_to_path(node)
         self.assertEqual(path, [0, 1, 2])
         self.assertEqual(0, node.cost)
+
+
+class TestGridSquares(TestCase):
+    def test_axis_aligned_squares(self):
+        grid = ["#.#.#",
+                ".....",
+                "#.#.#",
+                ".....",
+                "#.#.#"]
+        found = squares(grid)
+        self.assertEqual(5, len(found))
+        self.assertIn(frozenset({Location(0, 0), Location(0, 4), Location(4, 0), Location(4, 4)}), found)
+
+    def test_rotated_square_only_found_when_rotated(self):
+        grid = ["..#..",
+                ".....",
+                "#...#",
+                ".....",
+                "..#.."]
+        self.assertEqual(0, count_squares(grid))
+        self.assertEqual({frozenset({Location(0, 2), Location(2, 4), Location(4, 2), Location(2, 0)})},
+                         squares(grid, rotated=True))
+
+    def test_rotated_includes_axis_aligned(self):
+        grid = ["#" * 7] * 7
+        self.assertEqual(91, count_squares(grid))
+        self.assertEqual(196, count_squares(grid, rotated=True))
+
+    def test_custom_value_in_list_grid(self):
+        grid = [[1, 1, 0],
+                [1, 1, 0]]
+        self.assertEqual(1, count_squares(grid, value=1))
+        self.assertEqual(0, count_squares(grid, value=0))
 
 
 if __name__ == "__main__":

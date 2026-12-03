@@ -6,7 +6,7 @@ __license__ = "Apache 2.0"
 
 from collections import defaultdict
 from enum import Enum
-from itertools import product
+from itertools import product, combinations
 from typing import NamedTuple, Callable, Any
 
 from ivonet.iter import flatten, max_idx
@@ -575,6 +575,59 @@ def transpose(grid: list[list[Any]] | tuple[list[Any]]) -> list[list[any]]:
     ]
     """
     return list(zip(*grid))
+
+
+def squares(grid, value: Any = "#", rotated: bool = False) -> set[frozenset[Location]]:
+    """Find all squares in a grid whose four corners contain the given value.
+
+    Axis-aligned (rotated=False): cells are grouped per row. Every pair of cells
+    on the same row is treated as the top side of a square with side length
+    ``right - left``, and the two cells that same distance below are checked.
+    Each square is found exactly once (via its top side).
+
+    Any rotation (rotated=True): every pair of cells is treated as a possible
+    side of a square. The side vector (delta row, delta column) is rotated by
+    90 degrees in both directions, ``(-delta column, delta row)`` and
+    ``(delta column, -delta row)``, and added to both endpoints to get the other
+    two corners. If both contain the value, it is a square. Each square is found
+    once per side (four times), so corners are stored as a frozenset to count
+    it only once. Axis-aligned squares are included, as they are just squares
+    rotated by 0 degrees. Runs in O(n^2) for n matching cells.
+
+    :param grid: rows of the grid, e.g. a list of strings or a list of lists
+    :param value: the cell value that must be on all four corners
+    :param rotated: True to also find squares that are not aligned to the grid
+    :return: a set of squares, each a frozenset of its four corner Locations (row, col)
+    """
+    cells = {(row, col) for row, line in enumerate(grid) for col, cell in enumerate(line) if cell == value}
+    found = set()
+    if rotated:
+        for (r1, c1), (r2, c2) in combinations(cells, 2):
+            delta_row, delta_col = r2 - r1, c2 - c1
+            for perpendicular_row, perpendicular_col in ((-delta_col, delta_row), (delta_col, -delta_row)):
+                third = (r2 + perpendicular_row, c2 + perpendicular_col)
+                fourth = (r1 + perpendicular_row, c1 + perpendicular_col)
+                if third in cells and fourth in cells:
+                    found.add(frozenset(Location(*corner) for corner in ((r1, c1), (r2, c2), third, fourth)))
+    else:
+        columns_per_row = defaultdict(list)
+        for row, col in cells:
+            columns_per_row[row].append(col)
+        for row, columns in columns_per_row.items():
+            for left, right in combinations(sorted(columns), 2):
+                bottom = row + right - left
+                if (bottom, left) in cells and (bottom, right) in cells:
+                    found.add(frozenset((Location(row, left), Location(row, right),
+                                         Location(bottom, left), Location(bottom, right))))
+    return found
+
+
+def count_squares(grid, value: Any = "#", rotated: bool = False) -> int:
+    """Count the squares in a grid whose four corners contain the given value.
+
+    See ``squares`` for the algorithm and parameters.
+    """
+    return len(squares(grid, value, rotated))
 
 
 class Cell(str, Enum):
