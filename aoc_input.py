@@ -7,8 +7,9 @@ from pathlib import Path
 from shutil import copyfile
 
 import requests
-from bs4 import BeautifulSoup
 import urllib3
+from bs4 import BeautifulSoup
+
 urllib3.disable_warnings()
 
 # Set to False if you don't want to verify the SSL certificate
@@ -98,12 +99,14 @@ def get_solution_template(filename):
 
 def main(year, day):
     filename = f"./y{year}/day_{day.zfill(2)}/day_{day.zfill(2)}"
-    test_filename = f"./y{year}/day_{day.zfill(2)}/test_{day.zfill(2)}.input"
+    test_filename = f"./y{year}/day_{day.zfill(2)}/test_{day.zfill(2)}_1.input"
+    test_filename2 = f"./y{year}/day_{day.zfill(2)}/test_{day.zfill(2)}_2.input"
     create_folders(year, day)
     get_puzzle_input(year, day, filename + ".input")
     get_puzzle_description(year, day, filename + ".txt")
     get_solution_template(filename + ".py")
     touch(test_filename)
+    touch(test_filename2)
 
 
 if __name__ == '__main__':
